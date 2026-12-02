@@ -2,13 +2,49 @@
 
 [简体中文](README.md) | **English**
 
-## 0.2.1 · build 7
+## 0.2.2 · build 8
+
+With **Game Settings → Game font → Google Sans** enabled, the MORE MORE JUMP! wardrobe now displays all of 花里みのり (Hanasato Minori) in the bundled Noto Sans CJK font and shows the final character of 日野森雫 (Hinomori Shizuku). On Mac, we checked both names and the song title 愛Dee / 爱Dee in Simplified Chinese with MORE MORE JUMP! and X Song Pack active together. Existing font caches can be kept during the upgrade. [Mac screenshot comparison](Reports/RELEASE-0.2.2.md#english)
+
+### Updating to 0.2.2
+
+Download the ZIP for your platform from the release page. The 0.2.1 update checker only recognizes IPA or DMG attachments, so download this update manually. Both tools require Python 3.9 or later and your **original 0.2.0 build 1 package**. Use that original file even if you already have 0.2.1 installed. [Download 0.2.2](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.2.2)
+
+**Apple Silicon Mac.** Extract `PJDVM39-0.2.2-macOS-update-from-b1.zip`, open `Update-PJDVM39-Mac.command`, then choose the original build 1 DMG and an output folder. Quit the previous version and open the generated `PJDVM39-0.2.2.app`. Alternatively, run this command in the extracted folder, choosing a new output path.
+
+```sh
+python3 pjdv_macos_update.py "/path/to/PJDVM39-0.2.0b1-macOS.dmg" "/path/to/PJDVM39-0.2.2.app"
+```
+
+**iPhone or iPad.** On a computer, extract `PJDVM39-0.2.2-iOS-update-from-b1.zip`, leave the inner patch ZIP intact, and run this command from the extracted folder. Supply the original unsigned build 1 IPA. Back up your saves, then sign the new IPA with the same app identifier and signing identity as your existing installation and install it in place.
+
+```sh
+python3 pjdv_ios_update.py "/path/to/build1-unsigned.ipa" PJDVM39-0.2.0b1-to-0.2.2-iOS-host-update.zip "/path/to/PJDVM39-0.2.2-iOS-unsigned.ipa"
+```
+
+For a first installation or a different base package, use your own game copy and follow the local build guide. [Build requirements](BUILDING.md)
+
+### Importing mods
+
+Import the MEGA39’s base game first. In **MOD Manager**, choose **Add ZIP or RAR**, or place an extracted mod folder in the app’s `mods/` directory and tap the package name in the manager. On iPhone and iPad, use **Files → On My iPhone/iPad → PJDV M39 → mods**. On Mac, you can also select a folder on an external drive.
+
+The app checks the files and converts supported resources locally. Select one or more ready packages and tap **Load**. Supported inputs include data-only RomFS overlays for the Japanese game, prepared packages, and supported PC costume and song formats. The manager names required Windows plug-ins. Single-volume ZIP, RAR4 and RAR5 archives are supported. For 7z, split or encrypted archives, extract the files first and select the main mod folder.
+
+Open **MOD Manager → GameBanana**, visit the author's page and choose **Manual Download → Download** or **Diva Mod Manager · 1-Click Install** when the author offers it. The app saves the archive and tries to install it. Select the ready mod and tap **Load** to enable it. Open **MOD Manager → Mod Files** to see each archive's name, size and download date, reinstall it, export it, or delete the download. Installed mods remain playable after you delete their archives. [Download and installation tests](Reports/RELEASE-0.2.0b6.md#downloads-and-display)
+
+**On Mac**, the app opens a centered window with a 1920×1080-pixel content area. On a 2× Retina display this is 960×540 points, plus the title bar. The window scales down at 16:9 if the desktop has less room.
+
+Final game output is capped to the current display’s physical pixels for standard scaling, MetalFX, and desktop matching. Moving the game to a smaller display updates the effective size in the quality menu and the on-screen output indicator. Moving it back restores the selected preset. A 3840×2400 display can show up to 3840×2160 of 16:9 game content. The default remains 1920×1080.
+
+### Previous releases
+
+#### 0.2.1 · build 7
 
 The mod installer shows file names and destinations during extraction, followed by conversion progress. When installation finishes, choose **Back** to return to the list. If a mod requires a Windows plug-in, the installer names the DLL. [Download 0.2.1](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.2.1)
 
 On an M3 Max Mac, we installed Racing Miku 2024 from the author’s ZIP, equipped it in the wardrobe and saw it on stage in “Ai Kotoba” (NORMAL). The iPhone 18 Pro simulator also passed the install, Windows plug-in rejection and return-to-list checks. Testing on physical iPhones and iPads is still pending. [Test results and screenshots](Reports/RELEASE-0.2.1.md#english)
 
-### Updating to 0.2.1
+##### Updating to 0.2.1
 
 Both offline update ZIPs use your **original 0.2.0 build 1 installer**. If your device is already on build 6, use the original build 1 file to generate 0.2.1 directly. You can keep build 6 installed during this step. The update checkers in builds 1 and 6 only recognize direct IPA or DMG assets, so download the ZIP for your platform from the release page. [0.2.1 release](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.2.1)
 
@@ -26,27 +62,13 @@ python3 pjdv_ios_update.py "/path/to/local-build1-unsigned.ipa" PJDVM39-0.2.0b1-
 
 **First installation or missing base package.** Follow the build guide to prepare the local inputs from your own game copy. [Local build guide](BUILDING.md)
 
-### Importing mods
-
-Import the MEGA39’s base game first. In **MOD Manager**, choose **Add ZIP or RAR**, or place an extracted mod folder in the app’s `mods/` directory and tap the package name in the manager. On iPhone and iPad, use **Files → On My iPhone/iPad → PJDV M39 → mods**. On Mac, you can also select a folder on an external drive.
-
-The app checks the files and converts supported resources locally. Select one or more ready packages and tap **Load**. Supported inputs include data-only RomFS overlays for the Japanese game, prepared packages, and supported PC costume and song formats. The manager names required Windows plug-ins. Single-volume ZIP, RAR4 and RAR5 archives are supported. For 7z, split or encrypted archives, extract the files first and select the main mod folder.
-
-Open **MOD Manager → GameBanana**, visit the author's page and choose **Manual Download → Download** or **Diva Mod Manager · 1-Click Install** when the author offers it. The app saves the archive and tries to install it. Select the ready mod and tap **Load** to enable it. Open **MOD Manager → Mod Files** to see each archive's name, size and download date, reinstall it, export it, or delete the download. Installed mods remain playable after you delete their archives. [Download and installation tests](Reports/RELEASE-0.2.0b6.md#downloads-and-display)
-
-**On Mac**, the app opens a centered window with a 1920×1080-pixel content area. On a 2× Retina display this is 960×540 points, plus the title bar. The window scales down at 16:9 if the desktop has less room.
-
-Final game output is capped to the current display’s physical pixels for standard scaling, MetalFX, and desktop matching. Moving the game to a smaller display updates the effective size in the quality menu and the on-screen output indicator. Moving it back restores the selected preset. A 3840×2400 display can show up to 3840×2160 of 16:9 game content. The default remains 1920×1080.
-
-### Previous releases
-
 **0.2.0 build 6 · November 25, 2026**
 
 Large mod combinations can now keep both song lists and their cover art while adding more costumes. An M3 Max Mac loaded **13 model packs and 2 song packs** together. The combined game data contained **49 added costumes and 34 added songs**. [Build 6 release](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.2.0b6) · [Validation and wardrobe screenshot](Reports/RELEASE-0.2.0b6.md#english)
 
 - Hinomori Shizuku was equipped in the “Ghost Rule” wardrobe and still appeared at song select after a normal restart. The combination used its own save, and the original save checksums were unchanged.
 - The adapted X Song Pack 1.21 and Tonny’s pack contributed 32 and 2 songs respectively. All five cover indexes retained entries from both packs. The full set of 34 songs was verified in the database. The hands-on test sampled the wardrobe and song select.
-- With Google Sans enabled in Simplified Chinese, the last character in 日野森雫 still appears as a square. The model and portrait render correctly. Testing this 15-pack combination on physical iPhones and iPads is still pending.
+- In build 6, the last character in 日野森雫 appears as a square with Google Sans enabled in Simplified Chinese. Version 0.2.2 fixes this issue. The model and portrait render correctly. Testing this 15-pack combination on physical iPhones and iPads is still pending.
 
 **0.2.0 build 1 · November 25, 2026**
 
@@ -128,7 +150,7 @@ Raw Kimagure Mercy model and Tonny’s movie-song ZIPs received Mac samples. Com
 
 **Complete Eden pack sampling and cleanup, November 1, 2026 — unpublished source candidate:** Complete developer-adapted Heavy Metal (14 songs / 37 charts) and Rock (19 / 35) folders were independently imported and combined inside the App. Four preselected random EXTREME songs completed. Fixed Cosmos' 1916-pixel client-video layout crash and an incorrectly rejected valid IVF timebase; all three platform targets built. **Developer ID preparation remains necessary; direct raw Eden-pack import is not complete.** Generated trial copies from this and the previous Eden round were deleted as requested, measuring about 38.22 GB reclaimed while retaining original Mods, XCI, saves and evidence. [Bilingual results, screenshots and cleanup scope](Reports/EDEN-FULL-PACKS-20261101.md)
 
-The following entries retain their original dated version status. “Local candidate / public installer remains build19” describes that historical stage; the 0.2.1 section above describes the current release.
+The following entries retain their original dated version status. “Local candidate / public installer remains build19” describes that historical stage; the 0.2.2 section above describes the current release.
 
 **Eden single-song composition, November 1, 2026 — unpublished source candidate:** One developer subset each from Beginner, Catchy Pop and Vibes was independently converted inside the App and enabled together. HARD/HARD/EXTREME completed with 686/607/665 COOL in disposable AutoPlay saves. Missing Chinese glyphs and independent playlist collisions were corrected; jackets, sampled subtitles and cold-launch selection were checked, and ordinary-save hashes stayed unchanged. **Temporary IDs 800–802 do not establish complete raw Eden import; persistent IDs, Core, module and 3D/Edit adapters remain pending.** [Bilingual evidence, screenshots and timing limits](Reports/EDEN-PLAYBACK-20261101.md)
 
@@ -215,11 +237,11 @@ The runtime still uses the adapted JP v1.0.9 program; it does not execute arbitr
 
 The baseline for the earlier 0.1.5 build 7 was **JP v1.0.9 / 589824, Title ID 0100F3100DA46000, one base game + one update + 27 DLC**. Build 10 removes filename, version-number and DLC-count restrictions for imports with the same Title ID; other regional programs and resource versions require separate runtime validation. Full visual fidelity across every song/costume, audiovisual synchronization and sustained real 60 FPS remain under investigation.
 
-## Installing 0.2.1
+## Installing 0.2.2
 
 | What you already have | How to install |
 | --- | --- |
-| Matching original Mac build 1 package | Apply the Mac offline update to generate a separate 0.2.1 app. |
+| Matching original Mac build 1 package | Apply the Mac offline update to generate a separate 0.2.2 app. |
 | Matching original iOS/iPadOS build 1 package | Apply the iOS offline update locally, sign the resulting IPA and install it on an authorized device. |
 | First installation or a different base package | Build the app from source with the program, rendering inputs and game resources you supply locally. [Build requirements](BUILDING.md) |
 

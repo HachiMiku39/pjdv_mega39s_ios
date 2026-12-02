@@ -16,6 +16,11 @@ enum GameTextFontContent {
         let source: URL, relative: String, fingerprint: String
         let edits: Edits
     }
+    private struct ModuleLabels {
+        let file: URL
+        let fingerprint: String
+        let text: [Int: String]
+    }
     struct Plan {
         fileprivate var inputs = [Input]()
         fileprivate(set) var characters = Set<Scalar>()
@@ -184,14 +189,15 @@ enum GameTextFontContent {
     static func plan(rom: URL, dlc: URL, dlcIndexes: [Int], layers: [String], language: String) throws -> Plan {
         let region = ["en": "en", "ja": "jp", "ko": "kr", "zh-Hans": "cn", "zh-Hant": "tw"][language] ?? "jp"
         let locales: Set<String> = [region, "jp"]
+        let witnessLocales = locales.union(["en"])
         let roots = layers.map { URL(fileURLWithPath: $0, isDirectory: true) } +
             [rom] + dlcIndexes.map { dlc.appendingPathComponent(String($0), isDirectory: true) }
         var sources = [String: URL]()
         for root in roots {
-            for (name, file) in try discover(root, locales: locales) where sources[name] == nil { sources[name] = file }
+            for (name, file) in try discover(root, locales: witnessLocales) where sources[name] == nil { sources[name] = file }
         }
         guard sources.count < 2048 else { throw ModLoadError.limit }
-        var plan = Plan(), moduleNames = [Int: Set<String>]()
+        var plan = Plan(), moduleNames = [String: [Int: String]]()
         var totalBytes = 0
         func read(_ url: URL) throws -> Data {
             let b = try F.read(url)
@@ -199,9 +205,7 @@ enum GameTextFontContent {
             guard totalBytes <= 128 * 1024 * 1024 else { throw ModLoadError.limit }
             return b
         }
-        // Resolve costume translations only for actual module IDs and require
-        // the Japanese anchor to match the module name. Other str_array slots
-        // include accessories, hair, labels and instructions in the same file.
+        // Each resource namespace has its own module IDs and localized string slots.
         for (rel, source) in sources.sorted(by: { $0.key < $1.key }) where source.lastPathComponent != "str_array.bin" {
             try autoreleasepool {
                 let bytes = try read(source)
@@ -213,10 +217,11 @@ enum GameTextFontContent {
                         switch (source.lastPathComponent, block.name) {
                         case ("gm_module_tbl.farc", "gm_module_id.bin"):
                             table = .costume
+                            let directory = String(rel.dropLast("/gm_module_tbl.farc".count))
                             for row in F.group(try F.properties(block.data), "module") {
                                 if let id = row["id"].flatMap(Int.init), (0..<(65536 - 220)).contains(id),
                                    let name = row["name"], !name.isEmpty {
-                                    moduleNames[id+220, default: []].insert(name)
+                                    moduleNames[directory, default: [:]][id] = name
                                 }
                             }
                         case ("gm_pv_list_tbl.farc", "gm_pv_list.bin"): table = .list
@@ -235,22 +240,60 @@ enum GameTextFontContent {
                 plan.inputs.append(Input(source: source, relative: rel, fingerprint: F.sha(bytes), edits: edits))
             }
         }
-        var anchors = [String: Set<Int>]()
-        for (rel, file) in sources where rel.hasSuffix("/jp/str_array.bin") {
-            let strings = try F.strings(read(file))
-            let safe = moduleNames.keys.filter { strings.indices.contains($0) && moduleNames[$0]!.contains(strings[$0]) }
-            anchors[String(rel.dropLast("jp/str_array.bin".count))] = Set(safe)
-        }
-        for (rel, file) in sources where file.lastPathComponent == "str_array.bin" {
-            let prefix = String(rel.dropLast((file.deletingLastPathComponent().lastPathComponent + "/str_array.bin").count))
-            guard let slots = anchors[prefix], !slots.isEmpty else { continue }
-            let bytes = try read(file), values = try F.strings(bytes)
-            let selected = slots.sorted().filter { values.indices.contains($0) && !values[$0].isEmpty && values[$0] != "BLANK" }
-            if selected.isEmpty { continue }
-            for slot in selected {
-                visit(values[slot]) { _, s in if let s { plan.characters.insert(s) } }
+        // The same module can have an English database name and distinct Japanese
+        // and Chinese labels. An exact name at the expected slot in any resolved
+        // witness table establishes the ID. Never locate slots by substring or by
+        // searching the entire string array; it contains unrelated accessory names.
+        var switchLabels = [Int: (name: String, japanese: String)]()
+        let directories = moduleNames.keys.sorted()
+        // Validate the Switch namespace first. Some converted PS4 Japanese tables
+        // mirror its translated slots and have no equivalent English table.
+        for directory in ["rom_switch/rom"] + directories.filter({ $0 != "rom_switch/rom" }) {
+            let prefix = directory + "/lang2/"
+            guard let names = moduleNames[directory] else { continue }
+            let ps4 = directory == "rom_ps4/rom"
+            let offsets = ps4 ? [136, 220] : [220]
+            let candidates = Set(names.keys.flatMap { id in offsets.map { id + $0 } })
+            var labels = [String: ModuleLabels]()
+            for locale in witnessLocales {
+                guard let file = sources[prefix + locale + "/str_array.bin"] else { continue }
+                let bytes = try read(file)
+                let values = try F.strings(bytes)
+                var text = [Int: String]()
+                for slot in candidates where values.indices.contains(slot) && !values[slot].isEmpty && values[slot] != "BLANK" {
+                    text[slot] = values[slot]
+                }
+                labels[locale] = ModuleLabels(file: file, fingerprint: F.sha(bytes), text: text)
             }
-            plan.inputs.append(Input(source: file, relative: rel, fingerprint: F.sha(bytes), edits: .strings(selected)))
+            var slots = Set<Int>()
+            for (id, name) in names {
+                // Prefer native PS4 slots (+136). Legacy converted packs wrote
+                // validated Switch-style slots (+220) to that namespace instead.
+                for offset in offsets {
+                    let slot = id + offset
+                    let translation = labels["jp"]?.text[slot]
+                    let mirrored = ps4 && switchLabels[id].map {
+                        $0.name == name && $0.japanese == translation
+                    } == true
+                    guard mirrored || labels.values.contains(where: { $0.text[slot] == name }) else { continue }
+                    slots.insert(slot)
+                    if directory == "rom_switch/rom", let translation { switchLabels[id] = (name, translation) }
+                    break
+                }
+            }
+            let orderedSlots = slots.sorted()
+            for locale in locales {
+                guard let table = labels[locale] else { continue }
+                var selected = [Int]()
+                for slot in orderedSlots {
+                    guard let value = table.text[slot] else { continue }
+                    selected.append(slot)
+                    visit(value) { _, s in if let s { plan.characters.insert(s) } }
+                }
+                guard !selected.isEmpty else { continue }
+                let relative = prefix + locale + "/str_array.bin"
+                plan.inputs.append(Input(source: table.file, relative: relative, fingerprint: table.fingerprint, edits: .strings(selected)))
+            }
         }
         return plan
     }

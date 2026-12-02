@@ -1,9 +1,9 @@
 {
   "format": "pjdv-public-source-v1",
-  "date": "2026-11-25",
-  "source_build": "0.2.1 build7",
-  "public_release": "v0.2.1",
-  "source_parent_commit": "522a349f538be0490d444b2679931a99d3439a65",
+  "date": "2026-12-02",
+  "source_build": "0.2.2 build8",
+  "public_release": "v0.2.2",
+  "source_parent_commit": "b294d29f047504e43f9ebdd21f606536190700d5",
   "native_resource_model_and_movie_song_import": true,
   "Eden_raw_ID_over_999_import": false,
   "universal_PC_Mod_compatibility": false,
@@ -131,15 +131,15 @@
     {
       "path": "BUILDING.md",
       "bytes": 19589,
-      "sha256": "b286955c3c36c0f95fa121d8ec74740b501730301d588f1f5f9c163dac67031b",
-      "git_blob_sha": "9bfc88f53a2f497b8bf07c6b9dec89ab0ccec00c",
+      "sha256": "4f9fdd16acebf448462da109d30fec68994a341fcd4b8a7740cbabdd61ab5bdb",
+      "git_blob_sha": "d8002f39d8462e166b9e55c4eedd46287f0fbedb",
       "mode": "100644"
     },
     {
       "path": "Info.plist",
       "bytes": 2881,
-      "sha256": "170af2de3c6dabe4d286c5d98e70e4d36b41e081477f6c4327a6c2edc42650de",
-      "git_blob_sha": "e0df5b8d321d9b5526c450dcadb8953225b4f41e",
+      "sha256": "b5e10b07b556d83d3c106e3bd537c15bf9a196543317fe7628f2c819a2c85fba",
+      "git_blob_sha": "c5a90739b0b3e396f7d4be514cce4323a6588e66",
       "mode": "100644"
     },
     {
@@ -151,16 +151,16 @@
     },
     {
       "path": "README.en.md",
-      "bytes": 76836,
-      "sha256": "4c6bbb1699dfb346764c41088a10827e118fa59d36a9ee29a2a20e3f4d7bc6a7",
-      "git_blob_sha": "41450ff83f21b5134df8ccc3b98b6379cb6c5fb3",
+      "bytes": 78902,
+      "sha256": "aa2474f68fe6e556e0ea6f5637af5dae3834e4a649a3f3c85c14f6994ea826d2",
+      "git_blob_sha": "6957b3b8a82a0100b7066326e087309fe63f17e4",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 68013,
-      "sha256": "2d142013685cf95e61aabcd602b9eb159e6858cb74e48f8faba0d37d7935c3d9",
-      "git_blob_sha": "befb8eb5dbe4ebc7ef4c5352da8e07e598edd633",
+      "bytes": 69943,
+      "sha256": "dcb61798388082517ad3b078b5344a3b60ba870dc15912373da23ae32ecdae44",
+      "git_blob_sha": "6bc5ed473570bce94a7b91b1678e2b1a7490ce10",
       "mode": "100644"
     },
     {
@@ -343,6 +343,13 @@
       "bytes": 3886,
       "sha256": "e0a5b80bdb317a987d3c5327074e9c9eb3d2f8ce8e834d9a7e849f0bafb5095e",
       "git_blob_sha": "ad589995b29236234cc1ffeecba014b1ecd322ba",
+      "mode": "100644"
+    },
+    {
+      "path": "Reports/RELEASE-0.2.2.md",
+      "bytes": 2832,
+      "sha256": "053b43e70dde1b6c9c1c70bf066be02141527711de33f8af55b7449c4bf25b88",
+      "git_blob_sha": "86177dc6bede129cdaab31a360975f8df49a1c24",
       "mode": "100644"
     },
     {
@@ -1141,6 +1148,13 @@
       "bytes": 621650,
       "sha256": "437c339b3f6ca2b186944a9e4eb8bf72191368863ed0aada795abd3458d354fb",
       "git_blob_sha": "5944746e0e9d7e259666af7f38412c83a1734b77",
+      "mode": "100644"
+    },
+    {
+      "path": "Reports/images/release-0.2.2/wardrobe-names.png",
+      "bytes": 46386,
+      "sha256": "fcfbff475ba74f0b75212861656821689a7f173e4b9168446d8f31a69d1bd19f",
+      "git_blob_sha": "f8460db0dff0a0d9171646905f7561f39faad162",
       "mode": "100644"
     },
     {
@@ -5926,9 +5940,9 @@
     },
     {
       "path": "Sources/GameTextFontContent.swift",
-      "bytes": 13434,
-      "sha256": "def10ac66cb277c003915a46baf387cd506bf8cc166726b1a8f20242843a0964",
-      "git_blob_sha": "8cf44f9cc1bdcbdc02cb704de1f5eb40b0e10687",
+      "bytes": 15629,
+      "sha256": "227a3c23dc90883e2af427797cdbecf1d2420eea50adeb4436b230bce9a4065e",
+      "git_blob_sha": "a495101a42e9f6e802f9b5aa7b108a1de8febdd2",
       "mode": "100644"
     },
     {
@@ -6269,9 +6283,9 @@
     },
     {
       "path": "Tests/GameTextFont/main.swift",
-      "bytes": 4798,
-      "sha256": "499848d852913271f26d01e8d69bcafde46aec78537115d537882653f2c5e320",
-      "git_blob_sha": "3680ea7d4500ce75662c7799a6493956d983103f",
+      "bytes": 8885,
+      "sha256": "b00a11c51c3525625e9df0d43c0249d255ce3cb3be543a1c6358e0ac3569ee93",
+      "git_blob_sha": "04ece92988787bcc24f5573be6e214f23c05272a",
       "mode": "100644"
     },
     {
@@ -15965,43 +15979,43 @@
     {
       "path": "Tools/release/README-iOS-update.txt",
       "bytes": 1738,
-      "sha256": "01711493850c9d29d7370a264beec1e2ebb144d8d689e9faa5dbe9453336d4c4",
-      "git_blob_sha": "75fda8346fd4ac280b0cf9bba6275ad1720b9c82",
+      "sha256": "0a9a47fba15b97ee7ba8f593314d77d08142a213299b7a5beeb0c21baa6fdc44",
+      "git_blob_sha": "6cba44f1c413eddc56d1799393f44503773e5f89",
       "mode": "100644"
     },
     {
       "path": "Tools/release/README-mac-update.txt",
       "bytes": 1941,
-      "sha256": "ba1917f39770b8dec802aca5a6f3b0c01f4f5b21abcfb6bdfa47965ef9267ef7",
-      "git_blob_sha": "d9ae036c51ff14faa6d8707079adfa40861f21e2",
+      "sha256": "c7bb159427779551f1c7043b9f3ec1b0c963fab8a854ac71b13cf7837d33d306",
+      "git_blob_sha": "cb185ab1f2126aa7e5bd957c78f997d5ff3916cd",
       "mode": "100644"
     },
     {
       "path": "Tools/release/Update-PJDVM39-Mac.command",
       "bytes": 659,
-      "sha256": "1d13b5cf22ed5ee8266724bf71263be15add20d4248ed7ecbd5e5d7e4482d81f",
-      "git_blob_sha": "3b69cab83ab8372504d0aea3a2dfaf2f63479db8",
+      "sha256": "0c651fc92868cd086cde960954fd90e09158d8f556b02d16db797615546444da",
+      "git_blob_sha": "628f2761447524c25c6d17176d6917f9c1b263dc",
       "mode": "100755"
     },
     {
       "path": "Tools/release/pjdv_host_update.py",
       "bytes": 10480,
-      "sha256": "e70992210804372820a49444d0569e35147114c09ed878a85f2508d74a622b49",
-      "git_blob_sha": "3b232ffd5ed9fd7b82f6b15c583afe07a874f383",
+      "sha256": "193a2aabc5fdbf03e3e9c788366b22dc414c7bac53a5bcaace8aae4ce621b9b7",
+      "git_blob_sha": "56839b00c5e77b1165857450f6d5695906fdbcbe",
       "mode": "100644"
     },
     {
       "path": "Tools/release/pjdv_ios_update.py",
       "bytes": 3881,
-      "sha256": "655d5f6bc8a8722edb48e7e8f4088e69cbfaca33c06e9455265fb525bfcdc66c",
-      "git_blob_sha": "4477cebac36131f772ce124e4df3301785c2712c",
+      "sha256": "4379ef8659085c11eb74fe793443493cf32c12e63f65900b8e452f944b5112e6",
+      "git_blob_sha": "d08dac5512655984296badea71f685bfbfb6907e",
       "mode": "100644"
     },
     {
       "path": "Tools/release/pjdv_macos_update.py",
       "bytes": 4487,
-      "sha256": "a723a0d547b989bf47ed9d32c14baf818ce1cd3f711d716edc6355826dc04dfb",
-      "git_blob_sha": "600fe7bf37d37858562d1e005a8d9b4ac1b2e51a",
+      "sha256": "86d80b0ed0751580f380c4153d6f9d0db82169a640fbe08710b42a8cf8000354",
+      "git_blob_sha": "aaa1d750a202b99f312ebd11bff98bb2b8953876",
       "mode": "100644"
     },
     {
@@ -16141,6 +16155,12 @@
     "checked_hardware": "M3 Max Mac",
     "simulator": "iPhone 18 Pro",
     "tested_feature": "Mod installation and error log, Racing Miku 2024 in Ai Kotoba",
+    "distribution": "source and offline host-only differential updates from 0.2.0 build 1"
+  },
+  "release_0_2_2_QA": {
+    "report": "Reports/RELEASE-0.2.2.md",
+    "checked_hardware": "M3 Max Mac",
+    "tested_feature": "Localized MORE MORE JUMP! costume names with Google Sans selected; X Song Pack song selection",
     "distribution": "source and offline host-only differential updates from 0.2.0 build 1"
   }
 }
