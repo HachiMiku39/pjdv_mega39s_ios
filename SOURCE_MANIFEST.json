@@ -1,9 +1,9 @@
 {
   "format": "pjdv-public-source-v1",
   "date": "2026-12-08",
-  "source_build": "0.2.3 build9",
-  "public_release": "v0.2.3",
-  "source_parent_commit": "a38fd0620487922bc168fbe1861f2112c3f29589",
+  "source_build": "0.3.0 build1",
+  "public_release": "v0.3.0b1",
+  "source_parent_commit": "72922e8b8d05af7bb25cd3017386d81ca3606c5b",
   "native_resource_model_and_movie_song_import": true,
   "Eden_raw_ID_over_999_import": false,
   "universal_PC_Mod_compatibility": false,
@@ -74,37 +74,37 @@
     },
     {
       "path": "Assets/Localizations/en.lproj/Localizable.strings",
-      "bytes": 30557,
-      "sha256": "4ce18495fdd85c148f3063353ae3137c295495545a030ec50e7b58a4f4bfbda4",
-      "git_blob_sha": "5f104e431ad82140d47dbbf861b549d728419504",
+      "bytes": 34398,
+      "sha256": "f67ac9ec7981849743c084da3ab570f2738c62a612f43ffe2f564830ed9ce99b",
+      "git_blob_sha": "17705ed53e2dc4f12c99e4cd8fe7f3f81ae50b04",
       "mode": "100644"
     },
     {
       "path": "Assets/Localizations/ja.lproj/Localizable.strings",
-      "bytes": 36326,
-      "sha256": "545793462c00c5c31f3bc4a36158b761b3457fe1bceb4415c9f3e4b72e18c3b6",
-      "git_blob_sha": "ab5c8d034565d397b32063c930810054e2b54801",
+      "bytes": 40919,
+      "sha256": "6a1b153985198598fcb6fa65021ec40c2852c1654e2a2d1e83fdfeef7c61c99c",
+      "git_blob_sha": "595c6585a491c05785ed050874646a0e009bae79",
       "mode": "100644"
     },
     {
       "path": "Assets/Localizations/ko.lproj/Localizable.strings",
-      "bytes": 33507,
-      "sha256": "1118e980d3b7ff63879e73b786e64a2d53446625b28b78874ad52c6b777b19a0",
-      "git_blob_sha": "5656b5812eb4393f7d10107ca307d55dd3095038",
+      "bytes": 37808,
+      "sha256": "62536203c9fdfe4dbf1015bdac2c1cae0f2147ed34f4a476ec3435196c61b37a",
+      "git_blob_sha": "e270dc50c538323dee370ebbcf749a4a247a3a22",
       "mode": "100644"
     },
     {
       "path": "Assets/Localizations/zh-Hans.lproj/Localizable.strings",
-      "bytes": 29077,
-      "sha256": "6e16daca25f45f55aef416f95ec4a6fff90dececdf08f840a75cecb2f7b41022",
-      "git_blob_sha": "c8b81f364a76dd20016b46081cfddb5b2e97b122",
+      "bytes": 32632,
+      "sha256": "f7388288de290560eda76de337c2b1f93503dda647d16006788b44d9de5ca5d9",
+      "git_blob_sha": "99acae6716d275928bb2258ca938544f1495bc74",
       "mode": "100644"
     },
     {
       "path": "Assets/Localizations/zh-Hant.lproj/Localizable.strings",
-      "bytes": 29705,
-      "sha256": "e4288c5884812f517c2de18fe7e8ea5429a87dab15ca29d4afa0ffbdde8e85cc",
-      "git_blob_sha": "cd87cc9ac6359470836f8c869764ec56b1777d8a",
+      "bytes": 33379,
+      "sha256": "708ea8e715cb787fa8c26a567ecea1245ebb4b094d962ce4a6e636dcab218eb1",
+      "git_blob_sha": "8a474a4b3063953440250ff431ae89d39c8a82ed",
       "mode": "100644"
     },
     {
@@ -130,16 +130,16 @@
     },
     {
       "path": "BUILDING.md",
-      "bytes": 19589,
-      "sha256": "6654df6fe0c00cd1caab88968b1f26419ba786652098d207454fd42bcbd6270b",
-      "git_blob_sha": "2376c6731e1215b1e22e584ef0cf71503deaf49d",
+      "bytes": 19987,
+      "sha256": "a0b477f0ccd367105c6b2c17958d48b3fa6002e678ee139bb43323fffc2a5470",
+      "git_blob_sha": "d37c3b4599a921e4c25296a685fa980e2a9dad13",
       "mode": "100644"
     },
     {
       "path": "Info.plist",
       "bytes": 2881,
-      "sha256": "88b234e354bafd6c3d2026fa1031c79abe10fa2775e5ecf85a01d6f69c40e25a",
-      "git_blob_sha": "29faa5c8b65fc93caa4e9c21e512df7e20ca0740",
+      "sha256": "8d7a4475212f5fe93507e0bdee375ee0389750c5bcc184ea810a5e511a98075a",
+      "git_blob_sha": "9ee76eb3969fd8a425cb7a9e060b5b34593b13ee",
       "mode": "100644"
     },
     {
@@ -151,16 +151,16 @@
     },
     {
       "path": "README.en.md",
-      "bytes": 80937,
-      "sha256": "bc1f23f8fa5663cd2246331452152c371684e7d7e14528ac37afe5cfe1a1efcd",
-      "git_blob_sha": "97ff7aa9812e6a0ee24116bf80d84426c75995af",
+      "bytes": 83533,
+      "sha256": "e6d25b762035c5d37deffb35d89a5cf8be0521b80729c218eded7dce7b5d4b4d",
+      "git_blob_sha": "8eb9dd8c08ee444afce232cef14e1dfa1fd28360",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 71791,
-      "sha256": "71a20ffa2c86e530574e6332f0e3a0fe9eff33322b73eb954e78b31b1c28e6e6",
-      "git_blob_sha": "6399cf119c67ccde9160ff4f161450809342339f",
+      "bytes": 73957,
+      "sha256": "beb3d5a9c730893ff64618ff7fc35befc55c594cc40b04acba434a92f7892737",
+      "git_blob_sha": "188edaa308eb6f0aa920f3bddbf8ac9cdc7e7fe2",
       "mode": "100644"
     },
     {
@@ -371,6 +371,13 @@
       "bytes": 3979,
       "sha256": "c37d373264d042b4e502392ac99f03d2081b093abb3244493959cdbf95f72965",
       "git_blob_sha": "ecfdbb6a3319392471dd4f68e380e53bd6b51cbc",
+      "mode": "100644"
+    },
+    {
+      "path": "Reports/RELEASE-0.3.0b1.md",
+      "bytes": 9146,
+      "sha256": "c5a38481cff3dc0535c92461653963ae1bfba27d07fc678c3e51ddd92cdaf46f",
+      "git_blob_sha": "d96aceaaa5d0f7e846e0b73e0abc967682fb6e7d",
       "mode": "100644"
     },
     {
@@ -1376,9 +1383,9 @@
     },
     {
       "path": "Runtime/dm/gfx/nvn/hle_nvn.c",
-      "bytes": 121007,
-      "sha256": "b1beaa56fc38f99f29a7cc30c01df729061bea0b4ebc1e895b863ac3f0f68b3e",
-      "git_blob_sha": "dc07be44bf4f11387da4cc789c45c16ce55e0fa4",
+      "bytes": 121140,
+      "sha256": "5919692155af84847ccfc4a76a327d132f9bf9d1cfff456783173d9f93f01998",
+      "git_blob_sha": "0136e37900407b98ec5a5508bb2ebbe3e05f2d0b",
       "mode": "100644"
     },
     {
@@ -2699,9 +2706,9 @@
     },
     {
       "path": "Runtime/dm/host/hle_fs.c",
-      "bytes": 89946,
-      "sha256": "c280f471aa8b5afc1423e47d6cc300dc9926aa244575873f4dc80ef1435e70b1",
-      "git_blob_sha": "56aa798a7dbe7a836a81f551e0886ea4431829e8",
+      "bytes": 91149,
+      "sha256": "893e7acc1039a078931dea4444028424b82c854356e7cdbb3ef335160eaac675",
+      "git_blob_sha": "29280004da6aa16bfe7ee447793666a4006d94f5",
       "mode": "100644"
     },
     {
@@ -2720,9 +2727,9 @@
     },
     {
       "path": "Runtime/dm/host/hle_hid.c",
-      "bytes": 13081,
-      "sha256": "53f0de11613a6379d3a35edd7ee00efdfdd02fb7aa1ac2adc304ba9b90796217",
-      "git_blob_sha": "7c0a9855956a9ce7de2e6efeb884f423409b0f39",
+      "bytes": 13695,
+      "sha256": "9c16c048c511f0bb203a03adb915eebdde7aaeb48bf2a3d8ba389160ac1f13a2",
+      "git_blob_sha": "62c510917a453e52247dbb95517510572396b12c",
       "mode": "100644"
     },
     {
@@ -2832,9 +2839,9 @@
     },
     {
       "path": "Runtime/dm/host/hle_touch.c",
-      "bytes": 7348,
-      "sha256": "245b14c5f5fa0c7b35ae8ba2fcccfa039c2d7d49fdb07ca48eb222addcff1ec6",
-      "git_blob_sha": "d4998a512c6f745c378f87c9b9f0da9f390e7378",
+      "bytes": 7511,
+      "sha256": "6b5b4eff4e19bee97c3451163b2279a3f3e924bf62b77f52e0601ff58952f6aa",
+      "git_blob_sha": "1d987b8d2d9c23f0f752303cab340ec1bfbe9fa4",
       "mode": "100644"
     },
     {
@@ -2901,10 +2908,38 @@
       "mode": "100644"
     },
     {
+      "path": "Runtime/dm/host/pjdv_bench_catalog.h",
+      "bytes": 3110,
+      "sha256": "3d6b85c8c2ec0a47884763ba5575e4459f37ff5450a2399000dbe1a7ac2247e5",
+      "git_blob_sha": "8ca27f9d95c9c11f1d4dc8c9d410310d780c2e11",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/host/pjdv_bench_fd.h",
+      "bytes": 1813,
+      "sha256": "78ac02737d38f9b03ac9c3555e9952fcc5c49166d13bbdb82bfd65b22b435e64",
+      "git_blob_sha": "56409c5b6521b4a117362a4783a905de3b49bcf1",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/host/pjdv_benchmark.c",
+      "bytes": 11241,
+      "sha256": "d809789fd3989b79b8fb00cc4c048852c97cd6aa909ccd206f8e13768438bf7b",
+      "git_blob_sha": "14612f0e072fb5c91bd280de9e04790493b9ba4f",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/host/pjdv_benchmark.h",
+      "bytes": 1437,
+      "sha256": "275b49d2718943a8e4d2d4aba79cd7f47181026a7d5ef2efdc33fd84cc11c50b",
+      "git_blob_sha": "d8c5c5b19a1b46d4698c7c99e0c17cfb5d811bab",
+      "mode": "100644"
+    },
+    {
       "path": "Runtime/dm/host/pjdv_boot.c",
-      "bytes": 9285,
-      "sha256": "255ebfaef496aa17c6ad23e7346949801e529e55147e3673f9f4227899d4327f",
-      "git_blob_sha": "a50c41f0236a21592465fcdc0a631440d96d0212",
+      "bytes": 9317,
+      "sha256": "6a6c0d81a66d35b2fc78b188834602149456cdb0bb91a18378fdc15efb61db17",
+      "git_blob_sha": "77aac26c84242bdd2f0dee62eb2368f513b1504f",
       "mode": "100644"
     },
     {
@@ -2958,9 +2993,9 @@
     },
     {
       "path": "Runtime/dm/host/pjdv_session.inc",
-      "bytes": 5408,
-      "sha256": "6572d543af9a465adc396f3fa1bf6945b79f5eb2128f061a222d9e250145e53b",
-      "git_blob_sha": "00bc1be2c0cea5dfb775d7af75cce4943bca8098",
+      "bytes": 6505,
+      "sha256": "be1ae67455d4c17cb0adb88c2dd06ab0aa0270656c1a965fa3b5bc732ac2f4b0",
+      "git_blob_sha": "98a530fc5009808118e40c77a9c89519b96ec050",
       "mode": "100644"
     },
     {
@@ -6059,9 +6094,9 @@
     },
     {
       "path": "Sources/App.swift",
-      "bytes": 83654,
-      "sha256": "6e34c6f8db6744ae5843f75b90b7d72f2f9756174eee102bc1957e53085ba774",
-      "git_blob_sha": "3caf0d31a278a7fe945de2a6caee6c968ffaa945",
+      "bytes": 96430,
+      "sha256": "377bc282c103e1294e5cac8276a2d054bd6f9784577960d4dc826d497dcacc49",
+      "git_blob_sha": "c27e1efe38c1b1d26b8bf68c547de4e0ebcc4184",
       "mode": "100644"
     },
     {
@@ -6115,9 +6150,9 @@
     },
     {
       "path": "Sources/GuestImageLoader.c",
-      "bytes": 9256,
-      "sha256": "99b0c5d023e350dee3e5672c7d4c546770403c9333adbd54b14a4406f04c9240",
-      "git_blob_sha": "12068248aa7c7679920f7a0f91b8fd92ec12a364",
+      "bytes": 10622,
+      "sha256": "230b08066dfe1dbf36c53cb6c5fae9ab933cf9c1636ccee1ed2159a199e2ec5e",
+      "git_blob_sha": "815e331adf63be3a7f4f8d1b1b85a45fb716aa8d",
       "mode": "100644"
     },
     {
@@ -6129,9 +6164,9 @@
     },
     {
       "path": "Sources/GuestRuntime.swift",
-      "bytes": 13327,
-      "sha256": "2214e2b8ddb5887e52f4008229bb4f12d069e9d44093e8cb0d7ee49d408ba689",
-      "git_blob_sha": "2109ea9263a4d2e45999da2fb63aeff901369332",
+      "bytes": 14386,
+      "sha256": "739756f0ffe280b4dbb78fb0fac614afb5f1f832f2573cdcf6617053d9dbecd4",
+      "git_blob_sha": "93ed51febbab1e0afd9bedb7e7d6175845f9240a",
       "mode": "100644"
     },
     {
@@ -6150,16 +6185,16 @@
     },
     {
       "path": "Sources/LauncherInterface.swift",
-      "bytes": 17545,
-      "sha256": "9ddd20814124d6a7dda12511d63112ff4c6578c07e836b1597fea0a6d2aac33c",
-      "git_blob_sha": "d01821637532343ea9e83d11284dfbb7025f2d10",
+      "bytes": 17627,
+      "sha256": "f2526f5ef615197c9aa6c66e5342df557b24eeafb8b4898e0a30d531719813a4",
+      "git_blob_sha": "17b3c59e3c5d542a0619656e57a00e543f0f707d",
       "mode": "100644"
     },
     {
       "path": "Sources/MacLifecycle/PJDVMacLifecycle.m",
-      "bytes": 17476,
-      "sha256": "307d2d579bfc83c002d4bd56cdbfa3829c81c09ddb5f79e38c7055f10c1e60bf",
-      "git_blob_sha": "7654145fd5a5f8243c46beb2dfa73513a9273c77",
+      "bytes": 18157,
+      "sha256": "97f994a291a9fcacd34a0a24d1a477754321bb479e0683ee86ea1560ac15f4b1",
+      "git_blob_sha": "d9aa4d56908198d7e4238de37e81a321deb3a9f4",
       "mode": "100644"
     },
     {
@@ -6283,9 +6318,9 @@
     },
     {
       "path": "Sources/PerformanceCore.swift",
-      "bytes": 4073,
-      "sha256": "7e855684de7c9b52ea68752889c046693d9cead8eca97ce82d40b8c595686a34",
-      "git_blob_sha": "25d5f8ab67c1bde701fcacaff9c031f93cbee693",
+      "bytes": 4501,
+      "sha256": "9a7d7185793dff1705eaf23e0362a4ec2d99013cd2633fa08134e993f371d617",
+      "git_blob_sha": "e5ac1a7e16a046f9220e56700819872c9d79d05a",
       "mode": "100644"
     },
     {
@@ -6304,16 +6339,16 @@
     },
     {
       "path": "Sources/ResourceImportController.swift",
-      "bytes": 31774,
-      "sha256": "db14210d0948d1d9d2f7e13593c6afe1d4445c1a1ecd9fdbad8c08bbfdda8bc6",
-      "git_blob_sha": "46102bda2b27f5355aa055aa7cce3d5e0b2580ba",
+      "bytes": 31754,
+      "sha256": "2f22dc2a91c65019a8721cab658a47ee54546d8541e053ca32b002d62ba8671d",
+      "git_blob_sha": "05bcd36b22306b744baeffe4f1922fcb92adb443",
       "mode": "100644"
     },
     {
       "path": "Sources/ResourceLibrary.swift",
-      "bytes": 14558,
-      "sha256": "1f72ed2af382f7a9524cd1a8b636f7b81cabb8358dcc048b3e00bace145c8c0a",
-      "git_blob_sha": "2a91ee404ce8e18dcf01e3d1800e20b94ac4330c",
+      "bytes": 15676,
+      "sha256": "95d4ac6c4843d97be3c03de0aa4848530c00f1ec0f6afaabc7cf3b9be58801ad",
+      "git_blob_sha": "f72cf8a0e18880d86d07f441fdc37c7ee9772119",
       "mode": "100644"
     },
     {
@@ -6335,6 +6370,20 @@
       "bytes": 693,
       "sha256": "9f00f4cc4930ffd7b4982ffcccdf3a851e30a25532b897955e6d1b1dc1a1affb",
       "git_blob_sha": "aa63e300fbf9cdc0d02934b039d3acecb50cb486",
+      "mode": "100644"
+    },
+    {
+      "path": "Sources/SongBenchmark.swift",
+      "bytes": 9700,
+      "sha256": "ead950aad0525e880cda9ed884c3923a9bd2e29654d834026adb3630d945be85",
+      "git_blob_sha": "c9c63a4c70f43a269744bf326347ae5a711ee3b5",
+      "mode": "100644"
+    },
+    {
+      "path": "Sources/SongBenchmarkHost.swift",
+      "bytes": 4666,
+      "sha256": "d2780d95f009efdc3d0ca4f9e4b3d1b536b57004a771ac9162c440363c411b15",
+      "git_blob_sha": "981d4c71357b0259b2e9c96f1b7c830164b194c2",
       "mode": "100644"
     },
     {
@@ -6374,9 +6423,9 @@
     },
     {
       "path": "SwitchIOSLab.xcodeproj/project.pbxproj",
-      "bytes": 33706,
-      "sha256": "ef157418ba59961f1bb25a3ebc0da327b17c1126c0f03b3fe428de8ee2c5a1c1",
-      "git_blob_sha": "7b5f8b17e9d8246ba49c37934519c94c69e3ab23",
+      "bytes": 34581,
+      "sha256": "4b50a14c7fabf82f81eb908ade851352597f716b7b4017f6ab5aca53e7182004",
+      "git_blob_sha": "d38214702f22f00e5376898fd0997c508803ca33",
       "mode": "100644"
     },
     {
@@ -6493,9 +6542,9 @@
     },
     {
       "path": "Tests/ImportVariants/ContentTests.swift",
-      "bytes": 12023,
-      "sha256": "c620a2e97125ba7578ec284328d31d74e8b428fd12801ae226491651c6cc6335",
-      "git_blob_sha": "c9587bb691e11dbba90b3ba2fea54dda1a20a365",
+      "bytes": 13531,
+      "sha256": "c180a13cf667a55efd091d37eb916d7c9431862b2dfdd3c3d2dd6ee43d1f8ebf",
+      "git_blob_sha": "248ae1191f1be19ef6afe8428c0cf583bba9ebc4",
       "mode": "100644"
     },
     {
@@ -6738,9 +6787,9 @@
     },
     {
       "path": "Tests/SessionOwnership/check.swift",
-      "bytes": 7733,
-      "sha256": "41d6b67420064a0d7e3e8ad041c15e4c5886ee866735f35f5611cdd4f2fd0155",
-      "git_blob_sha": "7d2de1587f8332e532f01657c8a361b92f1bc951",
+      "bytes": 8244,
+      "sha256": "deb0d6c3111b03c0d2cc7bd6fbc6c4f9ea22d2960144f6bc616909fab6a32d8a",
+      "git_blob_sha": "d74826ad0a1d91eb4c724e81f070b76ea5451438",
       "mode": "100644"
     },
     {
@@ -6752,16 +6801,16 @@
     },
     {
       "path": "Tests/SessionOwnership/native.c",
-      "bytes": 1708,
-      "sha256": "fa6278502752a6a612c500c4c11008dab03dac9028b55cd24cdb18bfdcddc01b",
-      "git_blob_sha": "f03f6486a44404b7a5effb6fe61b80a418835243",
+      "bytes": 1896,
+      "sha256": "f5422f8b8260ff289e66a50dec4ba7ba80992814c27c4433b0daf479e20d712e",
+      "git_blob_sha": "a99118d0b12113e2211e65b1c391e2c4a11094cc",
       "mode": "100644"
     },
     {
       "path": "Tests/SessionOwnership/run.py",
-      "bytes": 1826,
-      "sha256": "91b19762ea29baab54f057709f3ab34583bbdd19f91a179c9565bc5fbb41a4ca",
-      "git_blob_sha": "d41e5df3f9972196a96d66dd7a61aa09b953ab58",
+      "bytes": 1942,
+      "sha256": "a92b9d850a0e8577200fdf9c804cde887c030c127108f6926363026d6cfdfe03",
+      "git_blob_sha": "eb75b2776457fcec726a9bfeacc06af1054b7821",
       "mode": "100644"
     },
     {
@@ -6777,6 +6826,62 @@
       "sha256": "b737af85a5c9e5db5821c1d92375f7e2afc61261c89bad9afd4d120db8a8f43a",
       "git_blob_sha": "fbed8009f954a9bea73591b2f8635e738a8004f0",
       "mode": "100644"
+    },
+    {
+      "path": "Tests/SongBenchmark/guest-catalog-test.c",
+      "bytes": 2848,
+      "sha256": "8254cdaebe1d94cfec0f4ad771b7d9c46a074f0505169e50be25511b19a96053",
+      "git_blob_sha": "06b30d12726a5b531d937ebf1dde8db92bf2a294",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SongBenchmark/guest-exit-test.c",
+      "bytes": 3693,
+      "sha256": "426e9317a3d1bd1149ad150ce87cba0ae15cd7fd12e58074c818f2b43530eb9f",
+      "git_blob_sha": "f0cf432a72913d568be93ac1fa798f3ec9b426e0",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SongBenchmark/guest-file-reuse.c",
+      "bytes": 1203,
+      "sha256": "3e413ee7e0e7cb3d2939e950ace1ed3055f1f2ef62a4b71c28c4d5385c7d1d0a",
+      "git_blob_sha": "1cfe5467f1166e0e2a749d321b87b5c1d2b3f580",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SongBenchmark/guest-input-test.c",
+      "bytes": 2999,
+      "sha256": "2311d809dad0948962f84dc0994061fa0cd4c5dac7450860c7f2144d5a98829f",
+      "git_blob_sha": "0200b08bf4c73cd8c3a4066cb7af42000947ea00",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SongBenchmark/guest-isolation-test.c",
+      "bytes": 2233,
+      "sha256": "83e1604db317149a5dc5f445b33dcd972ed2d4c4787c0e952e486372e3defe72",
+      "git_blob_sha": "5db229c572a0f0ca72a0549b044d993ad45d26b8",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SongBenchmark/guest-state-test.c",
+      "bytes": 4228,
+      "sha256": "5a922e2b3ab34386cf357a6c0a5a279120586c029bb6166ebbe2d59c71cb5e41",
+      "git_blob_sha": "a7630affdde5423389f08845d224db40686d6d68",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SongBenchmark/main.swift",
+      "bytes": 8613,
+      "sha256": "918f3c75afc59c3990f7603ad000726502a6aab919c1d0a05c1c5c47e0c5c257",
+      "git_blob_sha": "ef73f96c0d89f052693fa2733b08ca932eb969e9",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SongBenchmark/run.sh",
+      "bytes": 1242,
+      "sha256": "b872a42555e2ba1e74a5c6d49a47d801e7ab32def4cf1d71f80c59a9de1dec3a",
+      "git_blob_sha": "651824e683c1b207dfb2f5735fe34f08a22b20db",
+      "mode": "100755"
     },
     {
       "path": "Tests/SongRenderProfile/main.swift",
@@ -16209,44 +16314,44 @@
     },
     {
       "path": "Tools/release/README-iOS-update.txt",
-      "bytes": 2030,
-      "sha256": "833d81ee43bf1118cc9c05589363e979145e11f2ec90829b908ff906b3496874",
-      "git_blob_sha": "f975f82d017565fca1aa2b4bf0312564b9e27a42",
+      "bytes": 2038,
+      "sha256": "43051ea0055437068303b2d665a57f408b14636b355bd9a5df42c9bd6861b62d",
+      "git_blob_sha": "3ab4a8cf410348bdff7f8df2e69ab982bab14851",
       "mode": "100644"
     },
     {
       "path": "Tools/release/README-mac-update.txt",
-      "bytes": 2233,
-      "sha256": "93154be5d2b8145559c736737219590a2a94d542a25f83dbf2058e2719778cb4",
-      "git_blob_sha": "1cb4c448edc52eaa580df8046e7d132e911fb1c7",
+      "bytes": 2243,
+      "sha256": "66e9aa48ae62a7e33b7c9ff1f600c28ce32a625e34c64d6d8445ff17c4c0d4de",
+      "git_blob_sha": "fc5483b02a61c65f6beb0215e46ece0b5bd1c5df",
       "mode": "100644"
     },
     {
       "path": "Tools/release/Update-PJDVM39-Mac.command",
-      "bytes": 659,
-      "sha256": "aee24da80cd8558ce345e0f7171f1120034535accc0e5b4e6cd7912c95f28b91",
-      "git_blob_sha": "2fd20475b99f97b068d24e084b6de2f4356deeab",
+      "bytes": 661,
+      "sha256": "6ae0462bd19a260612134272f2a3cb28263aac68217830c7788c4c595d5b86d4",
+      "git_blob_sha": "f2e12e8336d75c887c45570a45fac11abc5ea7e8",
       "mode": "100755"
     },
     {
       "path": "Tools/release/pjdv_host_update.py",
-      "bytes": 10480,
-      "sha256": "61026f3aed7ee9c35660bdebb47e10601600ab3b9259e5d8d1a877c9a161beb2",
-      "git_blob_sha": "8052d24255e63c5ac2658455dbb6e210c3fb845b",
+      "bytes": 10496,
+      "sha256": "88ac4971d719de12a5371a4f90e453a2edae3041afc5369b78a35678f846f12d",
+      "git_blob_sha": "c3083cf8811a48347a22e2af63e84b33e741c4ba",
       "mode": "100644"
     },
     {
       "path": "Tools/release/pjdv_ios_update.py",
-      "bytes": 3881,
-      "sha256": "57336fb87381011f0e520fc4ebdeb3146de0ad85e53981514a0b6ee997e8e001",
-      "git_blob_sha": "d7cd99d44a4d1f51284009bea9978367911b0bde",
+      "bytes": 3883,
+      "sha256": "f4958c1b507c3d40c5a3342f90ddfdbcbe538dea148a66fc717298c1024de7a4",
+      "git_blob_sha": "cfb1fbc4393cebbd978fde22ba648615f42c36d3",
       "mode": "100644"
     },
     {
       "path": "Tools/release/pjdv_macos_update.py",
-      "bytes": 4487,
-      "sha256": "dd224762ec3e4a5e0a6626cd0af880aac9863d30507044c06e042d1e80faf86f",
-      "git_blob_sha": "881be6f09dea8d034da9b18477d5b8d95e42c8c6",
+      "bytes": 4558,
+      "sha256": "0a6d57f0b14fb95b6e98445a3001c51b68172afb0065e861d784ef54b7275ab1",
+      "git_blob_sha": "2e95e3f02397897359febb5d7f7f913fedc2730a",
       "mode": "100644"
     },
     {
@@ -16399,5 +16504,14 @@
     "checked_hardware": "M3 Max Mac",
     "tested_feature": "Ghost Rule EXTREME at 720p and 1080p, frame pacing and optional 120 Hz chart drawing",
     "distribution": "source and offline host-only differential updates from 0.2.0 build 1"
+  },
+  "release_0_3_0_build1_QA": {
+    "report": "Reports/RELEASE-0.3.0b1.md",
+    "hardware": [
+      "M3 Max Mac",
+      "M4 iPad Pro"
+    ],
+    "tested_feature": "Foreground Ghost Rule EXTREME benchmark, full-session teardown, resource import migration and save isolation",
+    "distribution": "Source and offline host-only differential updates from 0.2.0 build 1"
   }
 }

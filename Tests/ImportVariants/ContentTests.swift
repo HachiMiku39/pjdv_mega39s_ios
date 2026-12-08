@@ -36,6 +36,26 @@ private let testChain = "test" as NSString
         let changed=try AppImportInbox.Snapshot.read(inboxRoot)
         precondition(changed.signature != first.signature && !inbox.ready(changed,now:4) && !inbox.ready(changed,now:7) && inbox.ready(changed,now:8))
         inbox.markAttempted(changed.signature);precondition(!inbox.ready(changed,now:9))
+        let privateInbox = try AppImportInbox.Snapshot.read(inboxRoot, appDocuments: true)
+        let relocated = out.appendingPathComponent("RelocatedDocuments", isDirectory: true)
+        try FileManager.default.moveItem(at: inboxRoot, to: relocated)
+        let afterUpdate = try AppImportInbox.Snapshot.read(relocated, appDocuments: true)
+        let otherExternal = try AppImportInbox.Snapshot.read(relocated)
+        precondition(privateInbox.signature == afterUpdate.signature && changed.signature != otherExternal.signature)
+        let defaults = UserDefaults.standard, completionKey = "completedLocalImportSignature"
+        let savedCompletion = defaults.object(forKey: completionKey)
+        defer {
+            if let savedCompletion { defaults.set(savedCompletion, forKey: completionKey) }
+            else { defaults.removeObject(forKey: completionKey) }
+        }
+        AppImportInbox.markCompleted(changed.signature)
+        precondition(inbox.isHandled(privateInbox) && inbox.isHandled(afterUpdate))
+        precondition(!inbox.isHandled(otherExternal))
+        try Data("updated".utf8).write(to: relocated.appendingPathComponent("sample.XCI"))
+        let replaced = try AppImportInbox.Snapshot.read(relocated, appDocuments: true)
+        precondition(!inbox.isHandled(replaced))
+        try FileManager.default.moveItem(at: relocated, to: inboxRoot)
+        print("PASS completed iPad inbox survives Documents relocation and legacy-key migration; changed input still triggers import")
         print("PASS Files root-only discovery, case-insensitive extensions, symlink exclusion, changing-copy wait and no repeated auto-import loop")
         let before=SHA256.hash(data:try Data(contentsOf:fixture.appendingPathComponent("base-only.xci")))
         var preparation=[String]()

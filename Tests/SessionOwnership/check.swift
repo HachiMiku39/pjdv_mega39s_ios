@@ -2,6 +2,9 @@ import Foundation
 
 private let testRoot = URL(fileURLWithPath: CommandLine.arguments[1])
 func L(_ text: String) -> String { text }
+func LF(_ text: String, _ arguments: CVarArg...) -> String {
+    String(format: text, arguments: arguments)
+}
 
 enum RuntimeModCatalog {
     static var current: Self.Type { Self.self }
@@ -156,6 +159,14 @@ enum ModImportController { static func userMessage(_ error: Error) -> String { e
         precondition(autoplay() == 1 && fm.fileExists(atPath: String(cString: savePath())))
         stopGuest()
         precondition(sessions.finish(retry, cleanup: GuestRuntime.releaseResourceAccess))
+        AutoPlaySession.enabled = false
+        let ordinary = Host()
+        precondition(launch(ordinary))
+        unblockPreparation()
+        runUntil { ordinary.started }
+        precondition(autoplay() == 0 && String(cString: savePath()) == normal.deletingLastPathComponent().path)
+        stopGuest()
+        precondition(sessions.finish(ordinary, cleanup: GuestRuntime.releaseResourceAccess))
         let finalScore = try Data(contentsOf: normal)
         precondition(finalScore == score)
         print("PASS duplicate preparation, retained disconnected owner, stale cleanup rejection, native thread startup failure and retry, ordinary save preserved")

@@ -7,6 +7,7 @@ import QuartzCore
 final class PresentedFrames {
     private let lock = NSLock()
     private var times: [Double] = []
+    private var songTimes: [Double]?
     private var diagnosticCount = 0
     private let timingDiagnostic = ProcessInfo.processInfo.environment["PJDV_TIMING_DIAG"] == "1"
     private var benchmark = ProcessInfo.processInfo.environment["PJDV_PERF_TRACE"] == "1"
@@ -20,10 +21,20 @@ final class PresentedFrames {
             NSLog("PJDV present clock timestamp=%.6f now=%.6f uptime=%.6f", time, CACurrentMediaTime(), Double(DispatchTime.now().uptimeNanoseconds)/1e9)
         }
         if benchmark, let last = times.last { intervals.append((time - last) * 1000); if intervals.count > 1024 { intervals.removeFirst(intervals.count - 1024) } }
+        if songTimes != nil, songTimes!.count < 72_000 { songTimes!.append(time) }
         times.append(time)
         if times.count > 240 { times.removeFirst(times.count - 240) }
     }
     func reset() { lock.lock(); times.removeAll(); intervals.removeAll(); lock.unlock() }
+    func startSongTest() {
+        lock.lock(); defer { lock.unlock() }
+        songTimes = []; songTimes?.reserveCapacity(16_000)
+    }
+    func finishSongTest() -> [Double] {
+        lock.lock(); defer { lock.unlock() }
+        let captured = songTimes ?? []; songTimes = nil
+        return captured
+    }
     func enableBenchmark() { lock.lock(); benchmark = true; lock.unlock() }
     func takeBenchmarkIntervals() -> [Double] {
         lock.lock(); defer { lock.unlock() }; let value = intervals; intervals.removeAll(keepingCapacity: true); return value

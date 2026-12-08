@@ -220,7 +220,7 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     @objc private func scanInbox() {
         guard operation==nil && !selecting else{return}
         do {
-            let snapshot=try AppImportInbox.Snapshot.read(ResourceLibrary.appDataRoot)
+            let snapshot=try AppImportInbox.Snapshot.readAppRoot()
             guard !snapshot.isEmpty else {setStatus(L("请将 .xci 和 .keys 拷入“文件”App 中的 PJDVM39 根目录。"), reveal: true);return}
             importInbox(snapshot)
         } catch {show(error)}

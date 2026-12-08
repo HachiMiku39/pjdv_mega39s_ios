@@ -33,7 +33,7 @@ final class LauncherInterface: UIView {
     private var wide: Bool?
 
     init(message: String, start: UIButton, resources: UIButton, mods: UIButton,
-         quality: UIButton, language: UIButton, gameTextFont: UIButton, sticks: UIButton, autoplay: UIButton,
+         quality: UIButton, language: UIButton, gameTextFont: UIButton, sticks: UIButton, autoplay: UIButton, songTest: UIButton,
          experiments: UIButton, resourceStatus: UILabel, inboxStatus: UILabel, updates: UIButton) {
         self.resourceStatus = resourceStatus; resourceActions = [resources, mods]
         super.init(frame: .zero)
@@ -123,6 +123,7 @@ final class LauncherInterface: UIView {
         Self.style(gameTextFont, symbol: "textformat")
         Self.style(sticks, symbol: "gamecontroller")
         Self.style(autoplay, symbol: "play.circle")
+        Self.style(songTest, symbol: "speedometer")
         experiments.setTitle(L("图形实验"), for: .normal)
         Self.style(experiments, symbol: "sparkles")
         var settingButtons = [quality, language, gameTextFont, sticks]
@@ -138,7 +139,7 @@ final class LauncherInterface: UIView {
         settingButtons.insert(windowSize, at: 1)
         #endif
         let settings = Self.group(title: L("游戏设置"), buttons: settingButtons)
-        let labs = Self.group(title: L("实验功能"), buttons: [autoplay, experiments])
+        let labs = Self.group(title: L("实验功能"), buttons: [songTest, autoplay, experiments])
         preferences.axis = .horizontal; preferences.alignment = .fill; preferences.distribution = .fillEqually; preferences.spacing = 16
         preferences.addArrangedSubview(settings); preferences.addArrangedSubview(labs)
         content.addArrangedSubview(preferences)

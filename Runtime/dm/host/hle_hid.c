@@ -1,6 +1,13 @@
 // Switch Npad/touch bridge with bounded M39 v1.0.9 diagnostics and availability policy.
 #include "hle.h"
+#if defined(DM_GAME_M39)
+#include "pjdv_benchmark.h"
+extern uint64_t dm_nvn_frame_count(void);
+#endif
 #include "dm_input.h"
+#if defined(DM_GAME_M39)
+#include "front.h"
+#endif
 #include <stdatomic.h>
 #include <mach/mach.h>
 #if defined(DM_GAME_M39)
@@ -16,12 +23,25 @@ static _Atomic int64_t samples;
 static _Atomic unsigned input_trace_count;
 static _Atomic uint32_t supported_ids=0x101,supported_styles=7;
 void dm_pad_set(uint64_t b,int32_t lx,int32_t ly,int32_t rx,int32_t ry) {
-    pthread_mutex_lock(&lock);latch|=b&~current.buttons;
+    pthread_mutex_lock(&lock);
+#if defined(DM_GAME_M39)
+    if(pjdv_bench_owns_session()){pthread_mutex_unlock(&lock);return;}
+#endif
+    latch|=b&~current.buttons;
     if(b!=current.buttons && getenv("PJDV_INPUT_TRACE") && atomic_fetch_add(&input_trace_count,1)<96)
         LOG("PJDV input host buttons=%#llx",b);
     current.buttons=b;current.lx=lx;current.ly=ly;current.rx=rx;current.ry=ry;
     pthread_mutex_unlock(&lock);
 }
+#if defined(DM_GAME_M39)
+void pjdv_bench_clear_host_input(void){
+    pthread_mutex_lock(&lock);
+    memset(&current,0,sizeof current);
+    latch=0;
+    pthread_mutex_unlock(&lock);
+    dm_touch_reset();
+}
+#endif
 void dm_input_set(uint64_t b,int32_t lx,int32_t ly,int32_t rx,int32_t ry){dm_pad_set(b,lx,ly,rx,ry);}
 uint64_t dm_input_samples(void){return atomic_load(&samples);}
 void hid_keys_init(void){}
@@ -62,6 +82,9 @@ static void fill(NpadState *s,uint32_t id,uint32_t style){
     s->attributes=style==STYLE_HANDHELD?0x3f:style==STYLE_JOYDUAL?0x15:ATTR_CONNECTED;
     if(changed && getenv("PJDV_INPUT_TRACE") && atomic_fetch_add(&input_trace_count,1)<96)
         LOG("PJDV input guest id=%#x style=%u buttons=%#llx attributes=%#x",id,style,s->buttons,s->attributes);
+#if defined(DM_GAME_M39)
+    if(pjdv_bench_active() && (id==0 || id==NPAD_HANDHELD))s->buttons|=pjdv_bench_pad(dm_nvn_frame_count());
+#endif
     if(s->lx<-16384)s->buttons|=1ull<<16;if(s->lx>16384)s->buttons|=1ull<<18;
     if(s->ly>16384)s->buttons|=1ull<<17;if(s->ly<-16384)s->buttons|=1ull<<19;
     if(s->rx<-16384)s->buttons|=1ull<<20;if(s->rx>16384)s->buttons|=1ull<<22;

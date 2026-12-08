@@ -2,6 +2,18 @@
 
 [简体中文](README.md) | **English**
 
+## 0.3.0b1 · Ghost Rule full-song benchmark
+
+Open **Home → Experiments → Performance test → Start test**. The app selects the highest available Ghost Rule chart in your library and plays it through to the results screen using AutoPlay and a temporary save. After a first import, turn AutoPlay off and play normally until the game creates a save. Keep the game in the foreground. The benchmark starts at the device’s highest available internal 3D resolution and targets native 60 FPS.
+
+- **Graphics recommendations** use both stage and displayed FPS and the slowest continuous five seconds, including the end of the song. Going into the background, incomplete sampling or high temperature triggers a retest prompt. If the report recommends a lower resolution, you can retest from the results screen. Cancelling preserves the last valid recommendation.
+- **Results and exit.** The benchmark now detects when the game enters its results screen. Choosing **Cancel performance test** during the song also releases the temporary save and returns to the launcher. Regular scores and graphics settings are preserved. If you open the test panel during resource checks, **Start test** becomes available as soon as the checks finish.
+- **iPad updates** recognize previously processed XCI and key files across installations. Migrating an old import record can require one verification. On the second installation, the M4 recognized the existing files in 3.2 seconds and skipped rereading 41.95 GB.
+
+Both devices ran the EXTREME chart from the Japanese 1.0.9 game in the foreground before release. Over the final 201.3-second sample, the M4 iPad displayed **59.76 FPS** at internal 720p with 1080p MetalFX output and qualified to keep 720p. The M3 Max displayed **59.71 FPS** at native 1080p. Two of its three runs had a P95 frame interval of 25 ms, prompting a 720p retest. The release notes cover long frames, cancellation on a full disk and shader differences in the public update. [Full results and release notes](Reports/RELEASE-0.3.0b1.md#english)
+
+**Install.** Earlier versions of the launcher check for IPA or DMG attachments. Download the update ZIP for your platform manually from GitHub Releases. The offline tools take your **original 0.2.0 build 1 DMG or unsigned IPA** as input. On Mac, extract the ZIP and open `Update-PJDVM39-Mac.command`. For iPhone or iPad, generate the IPA on your computer, sign it with your existing app identifier and identity, and install it over the previous version. [Download 0.3.0b1](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b1)
+
 ## 0.2.3 · build 9
 
 **Graphics and frame pacing.** iPhone and iPad offer the original scene resolution or internal 720p. Mac also offers internal 1080p. Game output tops out at 1080p. The Mac window can independently use 720p, 1080p, 1440p, 2160p or Match Display. Enable MetalFX, PV frame interpolation and 120 Hz notes and UI under Experiments.

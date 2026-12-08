@@ -10,11 +10,12 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
+from pjdv_host_update import BASE_VERSION, RELEASE_VERSION
 
 
 DMG_SHA256 = "23959b54c1a1023b178ad53f34b493f4042c39ce00134750d71a571691375c71"
-PATCH_SHA256 = "72b97eeebe449284d13c10702aff4a6e929549b1dcf840bdf72496a98808cf4e"
-TARGET_EXECUTABLE_SHA256 = "3ab334e368f8aeb8562b1ad054a671657c43c0318ac7b71281bf3eb7e55f8c1d"
+PATCH_SHA256 = "3c7f580aac9b2b42a5695622c109797e92c2a73d34f96cafd2f3234f6ab3d32c"
+TARGET_EXECUTABLE_SHA256 = "b6a7b082bef2437664b652f9e0bce9d74c28ec31688a30f808b9e7257a7c774b"
 SCRIPT_DIR = Path(__file__).resolve().parent
 
 
@@ -26,13 +27,13 @@ def digest(path):
     return h.hexdigest()
 
 
-def verify_app(app, build):
+def verify_app(app, expected):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if (info.get("CFBundleShortVersionString"), info.get("CFBundleVersion"),
-            info.get("CFBundleIdentifier")) != ({"1": "0.2.0", "9": "0.2.3"}[build], build, "com.local.switchioslab"):
-        raise ValueError("Unexpected PJDV M39 app version for build " + build)
+            info.get("CFBundleIdentifier")) != (*expected, "com.local.switchioslab"):
+        raise ValueError(f"Expected PJDV M39 {expected[0]} (build {expected[1]})")
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
-    if build == "9" and digest(app / "Contents/MacOS/PJDVM39") != TARGET_EXECUTABLE_SHA256:
+    if expected == RELEASE_VERSION and digest(app / "Contents/MacOS/PJDVM39") != TARGET_EXECUTABLE_SHA256:
         raise ValueError("The reconstructed executable differs from the verified release candidate")
 
 
@@ -74,15 +75,15 @@ def rebuild(source, patch, target):
     if target.suffix.lower() != ".app" or os.path.lexists(target) or source in target.parents:
         raise ValueError("Choose a new .app path outside the original app")
     if not patch.is_file() or digest(patch) != PATCH_SHA256:
-        raise ValueError("The host update does not match the 0.2.3 release")
+        raise ValueError("The host update does not match the 0.3.0b1 release")
     # Verify and publish on the destination volume, even when the input is a DMG.
     with tempfile.TemporaryDirectory(prefix=".pjdv-update-", dir=target.parent) as work:
         candidate = Path(work) / "PJDVM39.app"
         with original_app(source) as base:
-            verify_app(base, "1")
+            verify_app(base, BASE_VERSION)
             subprocess.run([sys.executable, str(SCRIPT_DIR / "pjdv_host_update.py"), "apply",
                             "mac", str(base), str(patch), str(candidate)], check=True)
-        verify_app(candidate, "9")
+        verify_app(candidate, RELEASE_VERSION)
         publish(candidate, target)
     print("Ready:", target)
 

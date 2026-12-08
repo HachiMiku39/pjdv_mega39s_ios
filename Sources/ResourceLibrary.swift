@@ -185,8 +185,18 @@ enum ResourceLibrary {
 final class AppImportInbox {
     struct Snapshot {
         let signature:String,xcis:[URL],keys:[URL]
+        let previousPathSignature: String?
         var isEmpty:Bool {xcis.isEmpty && keys.isEmpty}
-        static func read(_ root:URL) throws -> Snapshot {
+        static func readAppRoot() throws -> Snapshot {
+            let root = ResourceLibrary.appDataRoot
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            return try read(root, appDocuments: root.standardizedFileURL == documents.standardizedFileURL)
+            #else
+            return try read(root)
+            #endif
+        }
+        static func read(_ root:URL, appDocuments: Bool = false) throws -> Snapshot {
             let entries=try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey],options:.skipsHiddenFiles)
             guard entries.count<=10000 else {throw ImportFailure.invalid("App 文件夹条目过多，请整理后重试")}
             var xcis=[URL](),keys=[URL](),identities=[String]()
@@ -196,8 +206,15 @@ final class AppImportInbox {
                 identities.append(url.lastPathComponent+":"+String(value.fileSize ?? 0)+":"+String(value.contentModificationDate?.timeIntervalSince1970 ?? 0))
                 if url.pathExtension.lowercased()=="xci" {xcis.append(url)}else{keys.append(url)}
             }
-            let signature=SHA256.hash(data:Data((root.standardizedFileURL.path+"\n"+identities.joined(separator:"\n")).utf8)).map{String(format:"%02x",$0)}.joined()
-            return Snapshot(signature:signature,xcis:xcis,keys:keys)
+            let entriesKey = identities.joined(separator: "\n")
+            func digest(_ scope: String) -> String {
+                SHA256.hash(data: Data((scope + "\n" + entriesKey).utf8)).map { String(format: "%02x", $0) }.joined()
+            }
+            let pathSignature = digest(root.standardizedFileURL.path)
+            // iPadOS may relocate the same Documents directory on app update.
+            let signature = appDocuments ? digest("PJDVM39:Documents:v2") : pathSignature
+            return Snapshot(signature: signature, xcis: xcis, keys: keys,
+                            previousPathSignature: appDocuments ? pathSignature : nil)
         }
     }
     private var observed="",changedAt:TimeInterval=0
@@ -205,11 +222,19 @@ final class AppImportInbox {
     func ready(_ snapshot:Snapshot,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->Bool {
         guard !snapshot.isEmpty else{observed="";return false}
         if observed != snapshot.signature {observed=snapshot.signature;changedAt=now;return false}
-        guard now-changedAt>=4,!Self.attempted.contains(snapshot.signature),
-              UserDefaults.standard.string(forKey:"completedLocalImportSignature") != snapshot.signature else{return false}
+        guard now-changedAt>=4,!isHandled(snapshot) else{return false}
         return true
     }
-    func isHandled(_ signature:String)->Bool {Self.attempted.contains(signature) || UserDefaults.standard.string(forKey:"completedLocalImportSignature")==signature}
+    func isHandled(_ snapshot: Snapshot) -> Bool {
+        if Self.attempted.contains(snapshot.signature) { return true }
+        guard let completed = UserDefaults.standard.string(forKey: "completedLocalImportSignature") else { return false }
+        if completed == snapshot.signature { return true }
+        if completed == snapshot.previousPathSignature {
+            Self.markCompleted(snapshot.signature)
+            return true
+        }
+        return false
+    }
     func markAttempted(_ signature:String){Self.attempted.insert(signature)}
     static func markCompleted(_ signature:String){UserDefaults.standard.set(signature,forKey:"completedLocalImportSignature")}
 }

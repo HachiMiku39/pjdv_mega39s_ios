@@ -16,6 +16,9 @@
 // +0x10 x, +0x14 y, +0x18 diameter x, +0x1c diameter y, +0x20 rotation angle, +0x24 reserved. TouchScreenState<16>: +0 sample number, +8 touch count, 16 TouchState from +0x10.
 #include "dm.h"
 #include "front.h"
+#if defined(DM_GAME_M39)
+#include "pjdv_benchmark.h"
+#endif
 #include <pthread.h>
 #include <math.h>
 // Keep distinct strokes until the guest has observed Start and End. UIKit may
@@ -40,6 +43,9 @@ void dm_touch_set(const dm_touch *t, int n) {
     if (!t || n < 0) n = 0;
     if (n > 16) n = 16;
     pthread_mutex_lock(&g_tl);
+#if defined(DM_GAME_M39)
+    if(pjdv_bench_owns_session()){pthread_mutex_unlock(&g_tl);return;}
+#endif
     int seen[16] = {0};
     for (int i = 0; i < n; i++) {
         uint32_t id = t[i].id;

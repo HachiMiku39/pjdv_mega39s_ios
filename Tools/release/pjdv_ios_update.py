@@ -12,8 +12,8 @@ import zipfile
 from pjdv_host_update import apply, check, file_hash
 
 BASE_SHA = "31b99dc74980bd8288ae125bf8a09f849bf9801895a4102ff07e4487d00786e2"
-PATCH_SHA = "82c04d1f1f436a8b2488e0c25a0a54d9febc61f31d2d27284e464f96697b58b5"
-OUTPUT_SHA = "b0a9131ab76f0392a05d326d81129e2298fd2c1ef00800f2fdacc6f8028c2d6e"
+PATCH_SHA = "70be13a5e8c587285b46ee3db8c622c2c373821e2944c3a010653872e421a686"
+OUTPUT_SHA = "3c9425ac93df2669d4c3936caf5c5cf61b67b4d9d1aab6f600c6fd0277154122"
 PREFIX = "Payload/PJDVM39.app/"
 
 
@@ -55,7 +55,7 @@ def main():
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("base",type=Path,help="Original unsigned build 1 IPA")
     cli.add_argument("patch",type=Path,help="Published iOS host update ZIP")
-    cli.add_argument("output",type=Path,help="Path for a new unsigned 0.2.3 (build 9) IPA")
+    cli.add_argument("output",type=Path,help="Path for a new unsigned 0.3.0b1 (build 1) IPA")
     a=cli.parse_args()
     check(not a.output.exists() and not a.output.is_symlink(), "Output IPA already exists")
     check(file_hash(a.patch) == PATCH_SHA, "Unexpected iOS update file or digest")

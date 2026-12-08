@@ -10,6 +10,7 @@
 + (NSDictionary *)displaySnapshot;
 + (NSDictionary *)displaySnapshotForSystemFrame:(CGRect)frame;
 + (void)configureLaunchWindow;
++ (BOOL)isGameForegroundForSystemFrame:(CGRect)frame;
 + (NSString *)windowSizePreset;
 + (void)selectWindowSizePreset:(NSString *)preset;
 @end
@@ -210,6 +211,20 @@ static void PJDVSizeDocumentWindow(NSWindow *window, BOOL centerOnScreen) {
             for (NSWindow *w in NSApp.windows) reflow(w);
         }];
     });
+}
+
++ (BOOL)isGameForegroundForSystemFrame:(CGRect)frame {
+    if (!NSApp.isActive || NSApp.isHidden) return NO;
+    BOOL knownFrame = !CGRectIsEmpty(frame) && !CGRectIsInfinite(frame);
+    NSWindow *matched = nil;
+    for (NSWindow *window in NSApp.windows) {
+        if (!PJDVIsDocumentWindow(window)) continue;
+        if (knownFrame && !PJDVWindowMatchesSystemFrame(window, frame)) continue;
+        if (matched) return NO;
+        matched = window;
+    }
+    return matched && matched.isVisible && !matched.isMiniaturized &&
+        matched.isOnActiveSpace && (matched.occlusionState & NSWindowOcclusionStateVisible) != 0;
 }
 
 + (NSDictionary *)displaySnapshot {

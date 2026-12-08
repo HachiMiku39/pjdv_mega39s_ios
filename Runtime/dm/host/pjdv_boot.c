@@ -15,6 +15,7 @@ static void call(const char *s){stage(s);((void(*)(void))required(s))();}
 static void guest_boot_run(const char *rom,const char *dlc,const char *save,const char *temp,const char *log){
     if(freopen(log,"w",stderr))setvbuf(stderr,NULL,_IONBF,0);
     setenv("DM_ROMFS",rom,1);setenv("DM_SAVE",save,1);setenv("DM_TEMP",temp,1);setenv("DM_ROOT",temp,1);
+    pjdv_bench_bind_save(save);
     setenv("PJDV_DLC_ROOT",dlc,1);
     #if TARGET_OS_SIMULATOR || TARGET_OS_MACCATALYST
     #if TARGET_OS_SIMULATOR

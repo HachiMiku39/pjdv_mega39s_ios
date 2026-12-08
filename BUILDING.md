@@ -1,8 +1,8 @@
-# 源码与构建 · 2026-12-02
+# 源码与构建 · 2026-12-08
 
-本仓库提供 PJDV M39 0.2.3 build 9 的 Swift／UIKit 宿主、Mac 辅助组件、NVN → Metal／Horizon 兼容层、构建工具和测试。完整链接需要自行准备下列本地构建输入。
+本仓库提供 PJDV M39 0.3.0b1 的 Swift／UIKit 宿主、Mac 辅助组件、NVN → Metal／Horizon 兼容层、构建工具和测试。完整链接需要自行准备下列本地构建输入。
 
-The repository contains the Swift/UIKit host, Mac helpers, NVN-to-Metal and Horizon runtime, build tools and tests for PJDV M39 0.2.3 build 9. The full app requires the local build inputs described below.
+The repository contains the Swift/UIKit host, Mac helpers, NVN-to-Metal and Horizon runtime, build tools and tests for PJDV M39 0.3.0b1. The full app requires the local build inputs described below.
 
 ## 源码目录
 
@@ -29,6 +29,15 @@ bash Scripts/test-core.sh
 ```
 
 测试目录必须尚未存在。脚本只生成小型合成容器和确定性的虚构密钥，验证导入版本识别、DLC 子集、改名 NCA、错误包拒绝、取消续导、语言回落、源文件不变，以及预检阶段的状态回调。这不代表商业游戏的渲染或性能验收。
+
+跑分和会话测试使用小型合成数据，覆盖谱面选择、连续五秒的帧间隔统计、正式存档隔离和空间不足时退出。
+
+The benchmark and session tests use small synthetic fixtures to exercise chart selection, rolling five-second frame measurements, normal-save isolation and out-of-space recovery.
+
+```sh
+bash Tests/SongBenchmark/run.sh
+python3 Tests/SessionOwnership/run.py
+```
 
 ## 构建完整游戏宿主前需要的本地输入
 

@@ -26,7 +26,9 @@ int pjdv_guest_autoplay_supported(void) {
 // operation 1) and preserves their names after removal. The same PVGAME
 // task renders both kinds of playback; PV_WATCH owns only the viewer.
 static int active_pv_task(const GuestMapping *main, size_t offset, const char *name, size_t nameSize) {
-    uint8_t snapshot[32];
+    uint8_t snapshot[48];
+    if (nameSize > sizeof(snapshot) - 22 ||
+        offset > main->layout->virtual_bytes || main->layout->virtual_bytes - offset < 0x18 + sizeof(snapshot)) return -1;
     vm_size_t read = 0;
     if (vm_read_overwrite(mach_task_self(), (vm_address_t)(main->base + offset + 0x18),
             sizeof(snapshot), (vm_address_t)snapshot, &read) != KERN_SUCCESS || read != sizeof(snapshot)) return -1;
@@ -47,13 +49,36 @@ int pjdv_guest_rhythm_playback(void) {
     const GuestMapping *main = &images[0];
     int result = -1;
     if (loaded == 1 && main->base && main->layout && !strcmp(main->layout->name, "main") &&
-        main->layout->virtual_bytes >= 0xbe39f370 + 0x18 + 32 &&
+        main->layout->virtual_bytes >= 0xbe39f370 + 0x18 + 48 &&
         main->layout->text_pages >= 0x6ce098 + sizeof(watchRegistration) &&
         !memcmp(main->layout->text + 0x64c824, gameRegistration, sizeof(gameRegistration)) &&
         !memcmp(main->layout->text + 0x6ce098, watchRegistration, sizeof(watchRegistration))) {
         int watch = active_pv_task(main, 0xbe39f370, "PV_WATCH", sizeof("PV_WATCH"));
         if (watch == 1) result = 0;
         else if (watch == 0) result = active_pv_task(main, 0xbe388850, "PVGAME", sizeof("PVGAME"));
+    }
+    pthread_mutex_unlock(&state_lock);
+    return result;
+}
+
+// The retail result task may run while its parent PVGAME is still active.
+int pjdv_guest_result_screen(void) {
+    static const uint8_t getter[] = {0x20,0x30,0x00,0xd0,0x00,0x5c,0x40,0xf9,0xc0,0x03,0x5f,0xd6};
+    static const uint8_t registration[] = {0x81,0x1f,0x00,0xb0,0x21,0x14,0x0c,0x91};
+    static const char name[] = "STAGE_RESULT_SWITCH";
+    const size_t object = 0xbe3a1780;
+    int result = -1;
+    pthread_mutex_lock(&state_lock);
+    const GuestMapping *main = &images[0];
+    if (loaded == 1 && main->base && main->layout && !strcmp(main->layout->name, "main") &&
+        main->layout->text_pages >= 0x6dd190 + sizeof(registration) &&
+        main->layout->virtual_bytes >= object + 0x18 + 48 &&
+        !memcmp(main->layout->text + 0x6dd180, getter, sizeof(getter)) &&
+        !memcmp(main->layout->text + 0x6dd190, registration, sizeof(registration)) &&
+        !memcmp(main->base + 0xace305, name, sizeof(name))) {
+        uintptr_t slot;
+        memcpy(&slot, main->base + 0xce30b8, sizeof(slot));
+        if (slot == (uintptr_t)(main->base + object)) result = active_pv_task(main, object, name, sizeof(name));
     }
     pthread_mutex_unlock(&state_lock);
     return result;

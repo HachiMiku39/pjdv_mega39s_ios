@@ -24,6 +24,8 @@
 #include <sys/attr.h>
 #if defined(DM_GAME_M39)
 #include "pjdv_profile.inc"
+#include "pjdv_benchmark.h"
+#include "pjdv_bench_fd.h"
 #include "pjdv_mod_interface.inc"
 #endif
 
@@ -841,10 +843,20 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
     if (S_ISDIR(st.st_mode)) { close(fd); return RES_PATH_NOT_FOUND; }
     if (fd >= (int)sizeof g_fmode) die("fd 超出表");
     g_fmode[fd] = (uint8_t)mode; *out = (uint64_t)fd;
+#if defined(DM_GAME_M39)
+    if(pjdv_bench_active())bench_file_opened(fd,mode==MODE_READ && !strcmp(path,"savedata:/sys.dat"));
+#endif
     g_hm[fd] = NULL;
     if (!(mode & (MODE_WRITE | MODE_APPEND))) {
         dm_data_note_fd(fd, hp);
         if (ro && S_ISREG(st.st_mode)) pjdv_adp_opened(fd,hp,st.st_size,base);
+#if defined(DM_GAME_M39)
+        if(ro && pjdv_bench_active()){
+            int64_t logicalSize=g_hm[fd]?g_hm[fd]->size:st.st_size;
+            if(pjdv_bench_is_catalog(path))bench_catalog_opened(fd,logicalSize);
+            pjdv_bench_open(path,fd,logicalSize);
+        }
+#endif
     }
     { const char *c = strchr(path, ':'); size_t ln = c ? (size_t)(c - path) : 0; g_fsave[fd] = 0;
       for (int i = 0; c && i < g_nmnt; i++) if (strlen(g_mnt[i].name) == ln && !strncmp(g_mnt[i].name, path, ln)) g_fsave[fd] = g_mnt[i].commit[0] != 0; }
@@ -855,6 +867,12 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
 }
 HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", Result, h_fs_ReadFile, size_t *out, uint64_t h, int64_t off, void *buf, size_t sz) {
     size_t got = 0; uint64_t t0 = g_flag.bootprof ? now_ns() : 0;
+#if defined(DM_GAME_M39)
+    bool benchActive=pjdv_bench_active();
+    uint64_t benchReadGeneration=benchActive?bench_file_generation(h):0;
+    uint64_t catalogToken=benchActive?bench_catalog_generation(h):0;
+    uint64_t catalogSize=catalogToken?atomic_load_explicit(&benchCatalogSize[h],memory_order_relaxed):0;
+#endif
     dm_guest_write_prepare(buf, sz);   // 目标可能是图形层写保护的贴图池页：内核写只读页返回 EFAULT 而不缺页，先解保护并标脏 | The destination may be a texture pool page write-protected by the graphics layer: a kernel write to a read-only page returns EFAULT instead of page-faulting, so unprotect and mark dirty first
     while (got < sz) {
         ssize_t r = dm_data_pread((int)h, (uint8_t *)buf + got, sz - got, off + got);
@@ -862,6 +880,12 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
         if (r == 0) break;
         got += r;
     }
+#if defined(DM_GAME_M39)
+    if(catalogToken && got && catalogToken==bench_catalog_generation(h))
+        pjdv_bench_catalog_read((int)h,catalogSize,buf,got,off,catalogToken,bench_catalog_consumed);
+    if(benchReadGeneration && benchReadGeneration==bench_file_generation(h))
+        pjdv_bench_profile_read("savedata:/sys.dat",buf,got,off);
+#endif
     *out = got;
     if (g_flag.bootprof) dm_prof_add(PROF_FS_READ, now_ns() - t0, got);
     if (g_fslog) { pthread_mutex_lock(&g_fslog_lock);
@@ -912,7 +936,11 @@ HLE_FORCE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", "fsp-srv → ftruncate(2)
     return err_res("ftruncate", "fd");
 }
 HLE_FORCE("_ZN2nn2fs9FlushFileENS0_10FileHandleE", "fsp-srv；宿主 write 已进页缓存，刷新为空操作", Result, h_fs_FlushFile, uint64_t h) { (void)h; return RES_OK; }
-HLE_FORCE("_ZN2nn2fs9CloseFileENS0_10FileHandleE", "fsp-srv → close(2)", void, h_fs_CloseFile, uint64_t h) { g_fmode[(int)h & 0xffff] = 0; g_fsave[(int)h & 0xffff] = 0;
+HLE_FORCE("_ZN2nn2fs9CloseFileENS0_10FileHandleE", "fsp-srv → close(2)", void, h_fs_CloseFile, uint64_t h) {
+#if defined(DM_GAME_M39)
+    bench_file_closing(h);
+#endif
+    g_fmode[(int)h & 0xffff] = 0; g_fsave[(int)h & 0xffff] = 0;
     if (h < sizeof g_fmode && g_hm[h]) { holemap *m = g_hm[h]; g_hm[h] = NULL; free(m->log); free(m->len); free(m->phys); free(m); }
     pjdv_adp_closed((int)h);
     close((int)h); }

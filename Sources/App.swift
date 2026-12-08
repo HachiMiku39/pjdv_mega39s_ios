@@ -9,6 +9,7 @@ import Darwin
 @objc(PJDVMacDisplay) private protocol MacDisplayPlugin {
     static func displaySnapshot() -> [String: NSNumber]
     @objc(displaySnapshotForSystemFrame:) static func displaySnapshot(forSystemFrame frame: CGRect) -> [String: NSNumber]
+    @objc(isGameForegroundForSystemFrame:) optional static func isGameForeground(forSystemFrame frame: CGRect) -> Bool
     static func configureLaunchWindow()
     static func windowSizePreset() -> String
     @objc(selectWindowSizePreset:) static func selectWindowSizePreset(_ preset: String)
@@ -329,6 +330,19 @@ final class LabController: UIViewController {
     private var requestedInterpolation: Int32 = 0
     private var appliedInterpolation: Int32 = 0
     private var rhythmPlayback: Int32 = 0
+    var songTest = false
+    private var songTestStarted: (seconds: Double, frame: UInt64)?
+    private var songTestExitRequested = false
+    private var songTestFinished = false
+    private var songTestInterrupted = false
+    private var songTestPeakThermal = 0
+    private var songTestBackground: NSObjectProtocol?
+    var songTestTier: InternalSceneResolution.Mode?
+    private var songTestConfig: SongBenchmarkConfiguration?
+    private var songTestConfigChanged = false
+    private var songTestCancelled = false
+    private var songTestEnhanced = false
+    private var songTestAttempt: SongBenchmarkAttempt?
     private var sceneMode: InternalSceneResolution.Mode = .hd
     private var spatialEnabled: Bool { supportsMetalFX && graphicsPreferences.metalFX }
     private var hdrEnabled = ProcessInfo.processInfo.environment["PJDV_GAME_HDR"] == "1" || UserDefaults.standard.bool(forKey: "gameHDREnabled")
@@ -515,14 +529,16 @@ final class LabController: UIViewController {
             return
         }
         #endif
-        let quality = GameRenderProfile.prepareSession(for: sessionWindow ?? view)
+        let quality = GameRenderProfile.prepareSession(for: sessionWindow ?? view, testTier: songTest ? songTestTier : nil)
+        songTestEnhanced = quality.enhanceSongs
+        if songTest { requestNoteUI(0) }
         selectInterpolation(0)
         setNativeFPS(60)
         supportsMetalFX = metalFXSupported(Unmanaged.passUnretained(device as AnyObject).toOpaque()) != 0
         sceneMode = quality.sceneMode
         let testMode = ProcessInfo.processInfo.environment["PJDV_GAME_FG"]
         let launchFG = GameFrameGenerationPolicy.launchMode(testMode ?? String(graphicsPreferences.interpolation), permits120: supportsGame120)
-        if launchFG != 0 { hdrEnabled = false; selectInterpolation(launchFG) }
+        if !songTest && launchFG != 0 { hdrEnabled = false; selectInterpolation(launchFG) }
         NSLog("PJDV MetalFX available=%d", supportsMetalFX ? 1 : 0)
         supportsRTStage = DeviceGraphicsProfile.policy.allowsRayTracing && rtStageSupported(Unmanaged.passUnretained(device as AnyObject).toOpaque()) != 0
         let rtEnabled = ProcessInfo.processInfo.environment["PJDV_RT_STAGE"] == "1" || UserDefaults.standard.bool(forKey: "rtStageShadowEnabled")
@@ -596,6 +612,14 @@ final class LabController: UIViewController {
         padToggle.layer.cornerRadius = 12
         padToggle.addTarget(self, action: #selector(toggleVirtualPad), for: .touchUpInside)
         view.addSubview(padToggle)
+        if songTest {
+            songTestBackground = NotificationCenter.default.addObserver(forName: UIScene.willDeactivateNotification,
+                object: nil, queue: .main) { [weak self] note in
+                    guard let self, self.songTestStarted != nil,
+                          let scene = note.object as? UIWindowScene, scene === self.viewIfLoaded?.window?.windowScene else { return }
+                    self.songTestInterrupted = true
+                }
+        }
         outputToggle.accessibilityIdentifier = "display.outputResolution"
         outputToggle.setTitleColor(.white, for: .normal)
         outputToggle.backgroundColor = UIColor.black.withAlphaComponent(0.65)
@@ -609,13 +633,13 @@ final class LabController: UIViewController {
         autoplayBadge.text = L("AutoPlay 测试 · 不记录成绩")
         autoplayBadge.font = .boldSystemFont(ofSize: 12); autoplayBadge.textColor = .systemOrange
         autoplayBadge.textAlignment = .center; autoplayBadge.backgroundColor = UIColor.black.withAlphaComponent(0.7)
-        autoplayBadge.isUserInteractionEnabled = false; autoplayBadge.isHidden = !AutoPlaySession.enabled
+        autoplayBadge.isUserInteractionEnabled = false; autoplayBadge.isHidden = !songTest && !AutoPlaySession.enabled
         autoplayBadge.accessibilityIdentifier = "autoplay.testIndicator"; view.addSubview(autoplayBadge)
         updatePadVisibility()
         AppLanguage.prepareSession()
         GuestRuntime.validateMapping(enhanceSongs: quality.enhanceSongs, unlockPVRate: quality.unlockPVRate,
                                      internal1080: quality.internal1080,
-                                     characterStyle: GameRenderProfile.characterStyle) { [weak self] event in
+                                     characterStyle: GameRenderProfile.characterStyle, songTest: songTest) { [weak self] event in
             guard let self, Self.sessions.current === self else { return }
             switch event {
             case .status(let message): self.guestStatus = message
@@ -661,13 +685,15 @@ final class LabController: UIViewController {
         sessionTimer?.invalidate()
         if let observer = backgroundObserver { NotificationCenter.default.removeObserver(observer) }
         if let observer = displayObserver { NotificationCenter.default.removeObserver(observer) }
+        if let observer = songTestBackground { NotificationCenter.default.removeObserver(observer) }
     }
 
     private func pollSession() {
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         if lowPower != chartMenuLowPower { applyOutputMode() }
         refreshInterpolation()
-        if hasNoteUIBackend() != 0 && graphicsPreferences.highRefreshChart {
+        if songTest { pollSongTest() }
+        if !songTest && hasNoteUIBackend() != 0 && graphicsPreferences.highRefreshChart {
             let enabled = GameFrameGenerationPolicy.permitsHighRefreshChart(maximumRefresh: chartDisplayHz,
                 lowPower: lowPower) &&
                 view.window?.windowScene?.activationState == .foregroundActive && nativeFPS() == 60 &&
@@ -697,12 +723,21 @@ final class LabController: UIViewController {
         } else if phase == 2 {
             view.isUserInteractionEnabled = true
         }
-        if pendingExitError != 0, viewIfLoaded?.window != nil, !exitAlertVisible, presentedViewController == nil {
+        if pendingExitError != 0, !songTest || phase == 2 || phase == 6,
+           viewIfLoaded?.window != nil, !exitAlertVisible, presentedViewController == nil {
             let error = pendingExitError; pendingExitError = 0
-            let message = phase == 6 ? SessionText.stopFailed : SessionText.saveFailed
+            let retryBenchmarkExit = songTest && phase == 2
+            let message = phase == 6 ? SessionText.stopFailed :
+                (retryBenchmarkExit ? SessionText.benchmarkExitFailed : SessionText.saveFailed)
             let alert = UIAlertController(title: SessionText.exitFailed,
                 message: message + " (\(error))", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: SessionText.ok, style: .default))
+            if retryBenchmarkExit {
+                alert.addAction(UIAlertAction(title: SessionText.retryExit, style: .default) { [weak self] _ in
+                    self?.songTestExitRequested = false
+                })
+            } else {
+                alert.addAction(UIAlertAction(title: SessionText.ok, style: .default))
+            }
             present(alert, animated: true)
         }
         guard phase == 0, sessionHasStarted else { return }
@@ -721,10 +756,88 @@ final class LabController: UIViewController {
             GuestRuntime.releaseResourceAccess()
         }) else { return }
         #if targetEnvironment(macCatalyst)
-        if saved, MacHostTermination.terminate() { return }
+        if !songTest, saved, MacHostTermination.terminate() { return }
         #endif
-        sessionWindow?.rootViewController = HostLaunchController(message: message)
+        if songTest {
+            let error = pjdvBenchError()
+            if songTestAttempt == nil {
+                songTestAttempt = SongBenchmarkAttempt(date: Date(), outcome: songTestCancelled ? .cancelled : .failed,
+                    config: songTestConfig, result: nil, errorCode: error == 0 ? nil : error, detail: message)
+            }
+            songTestAttempt?.save()
+            pjdvBenchReset()
+            _ = PerformanceMonitor.shared.frames.finishSongTest()
+        }
+        sessionWindow?.rootViewController = HostLaunchController(message: songTest ? "" : message, benchmark: songTestAttempt)
         sessionWindow = nil
+    }
+
+    private func sampleSongConfiguration() -> SongBenchmarkConfiguration {
+        let size = metalView?.drawableSize ?? .zero
+        return SongBenchmarkConfiguration(resolution: sceneMode.rawValue, width: Int(size.width), height: Int(size.height),
+            metalFX: spatialEnabled, hdr: hdrEnabled && supportsHDR, rayTracing: rtStageMode() != 0,
+            enhanced: songTestEnhanced, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            maximumRefresh: chartDisplayHz, pcMaterials: GameRenderProfile.characterStyle == .pc)
+    }
+
+    private var songTestForeground: Bool {
+        guard let window = viewIfLoaded?.window, !window.isHidden,
+              let scene = window.windowScene, scene.activationState == .foregroundActive else { return false }
+        #if targetEnvironment(macCatalyst)
+        var frame = CGRect.zero
+        if #available(macCatalyst 16.0, *) { frame = scene.effectiveGeometry.systemFrame }
+        return MacDisplay.plugin?.isGameForeground?(forSystemFrame: frame) == true
+        #else
+        return true
+        #endif
+    }
+
+    private func pollSongTest() {
+        if songTestCancelled { pjdvBenchCancel() }
+        let phase = pjdvBenchPhase()
+        if phase == 4 {
+            if !songTestForeground { songTestInterrupted = true }
+            let config = sampleSongConfiguration()
+            songTestPeakThermal = max(songTestPeakThermal, ProcessInfo.processInfo.thermalState.rawValue)
+            if let current = songTestConfig, songTestStarted != nil, config != current { songTestConfigChanged = true }
+            if songTestStarted == nil {
+                songTestConfig = config
+                songTestStarted = (CACurrentMediaTime(), guestSubmittedFrames())
+                PerformanceMonitor.shared.frames.startSongTest()
+            }
+            return
+        }
+        guard phase == 5 || phase == 6 || phase == 7 else { return }
+        if !songTestFinished {
+            songTestFinished = true
+            let end = CACurrentMediaTime()
+            let times = PerformanceMonitor.shared.frames.finishSongTest()
+            let frame = guestSubmittedFrames()
+            let config = songTestConfig ?? sampleSongConfiguration()
+            var result: SongBenchmarkResult?
+            if phase == 5, let start = songTestStarted, frame >= start.frame {
+                #if targetEnvironment(simulator)
+                let isSimulator = true
+                #else
+                let isSimulator = false
+                #endif
+                result = SongBenchmarkResult.evaluate(timestamps: times, sourceFrames: frame-start.frame,
+                    duration: end-start.seconds, resolution: config.resolution,
+                    difficulty: Int(pjdvBenchChart()), hottest: max(songTestPeakThermal, ProcessInfo.processInfo.thermalState.rawValue),
+                    uninterrupted: !songTestInterrupted && songTestForeground, configurationChanged: songTestConfigChanged || config != sampleSongConfiguration(),
+                    simulator: isSimulator, maximumRefresh: config.maximumRefresh, sampleStart: start.seconds)
+            }
+            let outcome: SongBenchmarkAttempt.Outcome
+            switch phase {
+            case 5: outcome = result == nil ? .insufficient : .completed
+            case 6: outcome = .cancelled
+            default: outcome = .failed
+            }
+            songTestAttempt = SongBenchmarkAttempt(date: Date(), outcome: outcome, config: config,
+                result: result, errorCode: phase == 7 ? pjdvBenchError() : nil, detail: nil)
+        }
+        // A failed worker start (-1) also waits for an explicit retry.
+        if !songTestExitRequested { songTestExitRequested = pjdvBenchExit() != 0 }
     }
 
     private func showStatus() {
@@ -876,6 +989,16 @@ final class LabController: UIViewController {
             UIMenu(title: L("动态范围"), options: .displayInline, children: hdrActions),
             UIMenu(title: L("显示信息"), options: .displayInline, children: [debugAction, metricsAction])])
 
+        if songTest {
+            let cancel = UIAction(title: L("取消性能测试"), attributes: .destructive) { [weak self] _ in
+                if self?.songTestFinished == true, guestSessionPhase() == 2 {
+                    self?.songTestExitRequested = false
+                }
+                self?.songTestCancelled = true
+                pjdvBenchCancel()
+            }
+            outputToggle.menu = UIMenu(children: [cancel])
+        }
         // UIKit's menu takes keyboard focus. Restore game key handling after
         // dismissal so changing graphics settings cannot strand keyboard input.
         // The iPad responder still uses a zero-height inputView.
@@ -888,6 +1011,7 @@ final class LabController: UIViewController {
     }
 
     private func updateOutputLabel() {
+        if songTest { outputToggle.setTitle(L("性能测试"), for: .normal); return }
         // The OS can cap ProMotion during low power or after a display change.
         // Return to source60/display60 instead of silently running source30.
         if requestedInterpolation == 2 && !supportsGame120 { selectInterpolation(0); setNativeFPS(60) }
@@ -1043,9 +1167,12 @@ private enum GameRenderProfile {
         internalResolution.maximum(panel: GameOutputDisplay(for: view).panel)
     }
 
-    @MainActor static func prepareSession(for view: UIView) -> (enhanceSongs: Bool, unlockPVRate: Bool, internal1080: Bool, sceneMode: InternalSceneResolution.Mode) {
+    @MainActor static func prepareSession(for view: UIView, testTier: InternalSceneResolution.Mode? = nil) -> (enhanceSongs: Bool, unlockPVRate: Bool, internal1080: Bool, sceneMode: InternalSceneResolution.Mode) {
         let selected = choice
-        let mode = internalResolution.effective(upTo: maximum(for: view))
+        let ceiling = maximum(for: view)
+        let preferred = internalResolution.effective(upTo: ceiling)
+        let height = SongBenchmarkTiers.forSession(preferred: preferred.rawValue, maximum: ceiling.rawValue, temporary: testTier?.rawValue)
+        let mode = InternalSceneResolution.Mode(rawValue: height) ?? preferred
         let internal1080 = mode != .original
         setenv(InternalSceneResolution.environmentKey, String(mode.rawValue), 1)
         setenv("PJDV_GAME_DOCKED", selected.usesHighGameProfile(initialDocked: initialDocked) ? "1" : "0", 1)
@@ -1090,6 +1217,9 @@ private enum GameExperimentMenu {
 // iPadOS keeps the host alive and launches a completely new guest session.
 final class HostLaunchController: UIViewController {
     private let message: String
+    private var benchmarkReport: SongBenchmarkAttempt?
+    private weak var benchmarkSheet: UIAlertController?
+    private var benchmarkSetupText = ""
     private let quality = UIButton(type: .system)
     private let experiments = UIButton(type: .system)
     private let resourceStatus = UILabel()
@@ -1097,6 +1227,7 @@ final class HostLaunchController: UIViewController {
     private let language = UIButton(type: .system)
     private let gameTextFont = UIButton(type: .system)
     private let autoplay = UIButton(type: .system)
+    private let songTestButton = UIButton(type: .system)
     private var startedExperiment = false
     private var launchDuoProfile = "phone"
     private let inbox=AppImportInbox()
@@ -1106,13 +1237,18 @@ final class HostLaunchController: UIViewController {
     private var availableUpdate: AvailableRelease?
     private var resourceGeneration = 0
     private var launcherInterface: LauncherInterface?
-    init(message: String = "") { self.message = message; super.init(nibName: nil, bundle: nil) }
+    init(message: String = "", benchmark: SongBenchmarkAttempt? = nil) {
+        self.message = message
+        benchmarkReport = benchmark
+        super.init(nibName: nil, bundle: nil)
+    }
     required init?(coder: NSCoder) { fatalError("Use programmatic initialization") }
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
     override func viewDidLoad() {
         super.viewDidLoad()
         start.setTitle(SessionText.start, for: .normal);start.titleLabel?.font = .boldSystemFont(ofSize: 24)
         start.accessibilityIdentifier = "launcher.startGame"
+        start.isEnabled = false
         start.addTarget(self, action: #selector(startGame), for: .touchUpInside)
         quality.accessibilityIdentifier = "launcher.renderQuality"
         quality.titleLabel?.font = .systemFont(ofSize: 20, weight: .medium)
@@ -1139,6 +1275,10 @@ final class HostLaunchController: UIViewController {
         updateGameTextFontMenu()
         let sticks = UIButton(type: .system); sticks.setTitle(L("虚拟按键：大小与位置"), for: .normal); sticks.accessibilityIdentifier = "launcher.stickLayout"
         sticks.addTarget(self, action: #selector(editSticks), for: .touchUpInside)
+        songTestButton.setTitle(L("性能测试"), for: .normal)
+        songTestButton.accessibilityIdentifier = "launcher.benchmark"
+        songTestButton.isEnabled = true
+        songTestButton.addTarget(self, action: #selector(showSongTest), for: .touchUpInside)
         autoplay.accessibilityIdentifier = "launcher.autoplay"
         autoplay.showsMenuAsPrimaryAction = true
         autoplay.isHidden = !AutoPlaySession.supported
@@ -1160,7 +1300,7 @@ final class HostLaunchController: UIViewController {
         updates.accessibilityIdentifier = "launcher.updates"
         updates.addTarget(self, action: #selector(updatePressed), for: .touchUpInside)
         let interface = LauncherInterface(message: message, start: start, resources: resources, mods: mods,
-            quality: quality, language: language, gameTextFont: gameTextFont, sticks: sticks, autoplay: autoplay, experiments: experiments,
+            quality: quality, language: language, gameTextFont: gameTextFont, sticks: sticks, autoplay: autoplay, songTest: songTestButton, experiments: experiments,
             resourceStatus: resourceStatus, inboxStatus: inboxStatus, updates: updates)
         interface.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(interface); launcherInterface = interface
@@ -1168,7 +1308,9 @@ final class HostLaunchController: UIViewController {
 
     }
     override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated);updateQualityMenu();updateExperimentMenu();refreshResources(); checkUpdates()
+        super.viewDidAppear(animated);updateQualityMenu();updateExperimentMenu()
+        showPendingBenchmarkReport()
+        refreshResources(); checkUpdates()
         inboxTimer?.invalidate()
         let timer=Timer(timeInterval:2,repeats:true){[weak self] _ in self?.checkImportInbox()}
         inboxTimer=timer;RunLoop.main.add(timer,forMode:.common);checkImportInbox()
@@ -1184,9 +1326,9 @@ final class HostLaunchController: UIViewController {
         do {
             let root=ResourceLibrary.appDataRoot
             try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
-            let snapshot=try AppImportInbox.Snapshot.read(root)
+            let snapshot=try AppImportInbox.Snapshot.readAppRoot()
             inboxStatus.isHidden = snapshot.isEmpty && start.isEnabled
-            inboxStatus.text=snapshot.isEmpty ? L("将 XCI 和密钥拷入 PJDVM39 根目录，可自动识别导入。") : inbox.isHandled(snapshot.signature) ? L("根目录文件已检测；可在资源管理查看或重试。") : L("已检测到根目录文件，等待复制稳定后自动导入。")
+            inboxStatus.text=snapshot.isEmpty ? L("将 XCI 和密钥拷入 PJDVM39 根目录，可自动识别导入。") : inbox.isHandled(snapshot) ? L("根目录文件已检测；可在资源管理查看或重试。") : L("已检测到根目录文件，等待复制稳定后自动导入。")
             guard inbox.ready(snapshot) else{return}
             inbox.markAttempted(snapshot.signature)
             let panel=ResourceImportController();panel.automaticInbox=snapshot;panel.modalPresentationStyle = .formSheet
@@ -1248,6 +1390,7 @@ final class HostLaunchController: UIViewController {
     private func refreshResources() {
         resourceGeneration += 1; let generation = resourceGeneration
         resourceStatus.text = L("正在检查游戏资源…"); start.isEnabled = false
+        refreshBenchmarkActions()
         launcherInterface?.resourceState(ready: nil)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let began = ProcessInfo.processInfo.systemUptime
@@ -1263,7 +1406,7 @@ final class HostLaunchController: UIViewController {
                 switch result {
                 case .success(let info):
                     let oldLanguage = AppLanguage.current; AppLanguage.configure(available: info.languages)
-                    if oldLanguage != AppLanguage.current, let window = self.view.window { window.rootViewController = HostLaunchController(); return }
+                    if oldLanguage != AppLanguage.current, let window = self.view.window { window.rootViewController = HostLaunchController(benchmark: self.benchmarkReport); return }
                     self.updateLanguageMenu()
                     self.resourceStatus.text = LF("资源就绪 · %@ · %d DLC", info.version ?? (info.legacy ? "1.0.9" : L("包内版本未标注")), info.dlc)
                     if info.mods.count == 1 { self.resourceStatus.text! += "\nMOD: " + info.mods[0] }
@@ -1275,6 +1418,7 @@ final class HostLaunchController: UIViewController {
                     self.resourceStatus.text = error.localizedDescription; self.start.isEnabled = false
                     self.launcherInterface?.resourceState(ready: nil, error: true)
                 }
+                self.refreshBenchmarkActions()
             }
         }
     }
@@ -1400,7 +1544,76 @@ final class HostLaunchController: UIViewController {
         }
         quality.menu = UIMenu(children: sections)
     }
-    @objc private func startGame() {
+    private func benchmarkAction(_ title: String, id: String, style: UIAlertAction.Style = .default,
+                                 handler: ((UIAlertAction) -> Void)? = nil) -> UIAlertAction {
+        let action = UIAlertAction(title: title, style: style, handler: handler)
+        action.accessibilityIdentifier = id
+        return action
+    }
+
+    private func addRetest(_ last: SongBenchmarkAttempt?, to alert: UIAlertController) {
+        guard let last, last.isRated, let r = last.result, r.rating == .reduce, r.hottest < 2,
+              let height = SongBenchmarkTiers.lower(measured: r.resolution, maximum: GameRenderProfile.maximum(for: view).rawValue),
+              let tier = InternalSceneResolution.Mode(rawValue: height), AutoPlaySession.supported else { return }
+        let title = LF("按 %@ 复测", tier == .original ? L("原分辨率") : "720p")
+        alert.addAction(benchmarkAction(title, id: "benchmark.retest") { [weak self] _ in self?.launchGame(songTest: true, tier: tier) })
+    }
+
+    private func refreshBenchmarkActions() {
+        guard let sheet = benchmarkSheet else { return }
+        let ready = start.isEnabled && AutoPlaySession.supported
+        for action in sheet.actions where action.accessibilityIdentifier == "benchmark.start" || action.accessibilityIdentifier == "benchmark.retest" {
+            action.isEnabled = ready
+        }
+        if sheet.view.accessibilityIdentifier == "benchmark.setup" {
+            let hint = !start.isEnabled && AutoPlaySession.supported ? "\n" + L("游戏资源就绪后即可开始") : ""
+            sheet.message = benchmarkSetupText + hint
+        }
+    }
+
+    private func showPendingBenchmarkReport() {
+        guard let report = benchmarkReport, presentedViewController == nil else { return }
+        benchmarkReport = nil
+        let alert = UIAlertController(title: L("性能测试结果"), message: report.summary, preferredStyle: .alert)
+        alert.view.accessibilityIdentifier = "benchmark.result"
+        addRetest(report, to: alert)
+        alert.addAction(benchmarkAction(L("完成"), id: "benchmark.resultDone", style: .cancel))
+        benchmarkSheet = alert
+        refreshBenchmarkActions()
+        present(alert, animated: true)
+    }
+
+    @objc private func showSongTest() {
+        let previous = SongBenchmarkAttempt.load()
+        let lastRated = SongBenchmarkAttempt.lastRated()
+        let highest = GameRenderProfile.maximum(for: view)
+        let mode = highest == .original ? L("原分辨率") : "\(highest.rawValue)p"
+        var detail = LF("自动以 %@ 和原生 60 FPS 演奏《ゴーストルール》的最高可用难度。请保持前台。此次使用临时存档，画质设置在退出后恢复。", mode)
+        if !AutoPlaySession.supported { detail += "\n" + benchFailureText(1) }
+        if let previous {
+            let lastTitle = previous.date.map {
+                LF("上次测试 · %@", DateFormatter.localizedString(from: $0, dateStyle: .short, timeStyle: .short))
+            } ?? L("上次测试")
+            detail += "\n\n" + lastTitle + "\n" + previous.summary
+        }
+        if previous?.isRated != true, let lastRated, let result = lastRated.result {
+            let size = result.resolution == 0 ? L("原分辨率") : "\(result.resolution)p"
+            detail += "\n\n" + LF("最近有效评级 · %@", size) + "\n" + result.tierAdvice
+        }
+        let alert = UIAlertController(title: L("性能测试"), message: detail, preferredStyle: .alert)
+        alert.view.accessibilityIdentifier = "benchmark.setup"
+        let run = benchmarkAction(L("开始测试"), id: "benchmark.start") { [weak self] _ in self?.launchGame(songTest: true, tier: highest) }
+        alert.addAction(run)
+        addRetest(previous?.isRated == true ? previous : lastRated, to: alert)
+        alert.addAction(benchmarkAction(L("取消"), id: "benchmark.cancel", style: .cancel))
+        alert.preferredAction = run
+        benchmarkSetupText = detail
+        benchmarkSheet = alert
+        refreshBenchmarkActions()
+        present(alert, animated: true)
+    }
+    @objc private func startGame() { launchGame(songTest: false) }
+    private func launchGame(songTest: Bool, tier: InternalSceneResolution.Mode? = nil) {
         guard let window = view.window else { return }
         if LabController.restoreDetachedGame(in: window) { return }
         if let running = LabController.sessions.current {
@@ -1413,6 +1626,8 @@ final class HostLaunchController: UIViewController {
         catch {resourceStatus.text = error.localizedDescription;return}
         let game = LabController()
         guard LabController.sessions.claim(game) else { return }
+        game.songTest = songTest
+        game.songTestTier = tier
         game.attach(to: window)
     }
 }
@@ -1449,6 +1664,8 @@ private enum SessionText {
     static var saving: String { pick("正在保存并结束游戏…", "正在儲存並結束遊戲…", "Saving and closing the game…", "保存して終了しています…", "저장하고 종료하는 중…") }
     static var saved: String { pick("进度已保存，游戏会话已结束", "進度已儲存，遊戲已結束", "Progress saved. Game session closed.", "保存してゲームを終了しました", "저장 후 게임을 종료했습니다") }
     static var exitFailed: String { pick("未能退出游戏", "未能結束遊戲", "Unable to Exit", "終了できませんでした", "종료할 수 없습니다") }
+    static var benchmarkExitFailed: String { pick("性能测试暂时无法结束。请重试以返回启动页。", "效能測試暫時無法結束。請重試以返回啟動畫面。", "The performance test could not close. Retry to return to the launcher.", "ベンチマークを終了できませんでした。再試行して起動画面に戻ってください。", "성능 테스트를 종료하지 못했습니다. 다시 시도하여 시작 화면으로 돌아가세요.") }
+    static var retryExit: String { pick("重试退出", "重試結束", "Retry Exit", "終了を再試行", "종료 다시 시도") }
     static var saveFailed: String { pick("存档或暂停检查未完成，已恢复游戏。请稍后重试。", "存檔或暫停檢查未完成，已恢復遊戲。請稍後重試。", "The save or pause check did not finish. The game has resumed; please try again.", "保存または停止の確認が完了しませんでした。ゲームに戻りました。", "저장 또는 일시 정지 확인이 완료되지 않아 게임을 재개했습니다.") }
     static var stopFailed: String { pick("会话清理未能完成。为保护存档，暂时无法重新启动；请关闭并重新打开 App。", "遊戲清理未能完成，請關閉並重新開啟 App。", "Session cleanup did not finish. Please close and reopen the app.", "終了処理が完了しませんでした。アプリを開き直してください。", "종료 처리가 완료되지 않았습니다. 앱을 다시 열어 주세요.") }
 }

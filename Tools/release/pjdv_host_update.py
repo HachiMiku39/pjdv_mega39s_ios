@@ -128,7 +128,7 @@ def restore(packed, guest, layout):
 
 
 BASE_VERSION = ("0.2.0", "1")
-RELEASE_VERSION = ("0.2.3", "9")
+RELEASE_VERSION = ("0.3.0", "1")
 
 
 def version(root, path, expected):
@@ -184,7 +184,7 @@ def apply(platform, base, patch, target):
         check(tree_hash(source) == m["old_tree"], "Input files do not match the original unsigned iOS or ad-hoc Mac build 1")
         # The original build 6 manifest predates the explicit version field.
         expected = tuple(m.get("version", ("0.2.0", "6")))
-        check(expected in (("0.2.0", "6"), RELEASE_VERSION), "Unsupported update version")
+        check(expected in (("0.2.0", "6"), ("0.2.3", "9"), RELEASE_VERSION), "Unsupported update version")
         changed=m["changed"]
         check({info,exe} <= changed.keys() <= allow and changed.keys() <= source.keys(), "Unapproved changed path")
         check(names == {"manifest.json", "host.xor"} | {"files/"+r for r in changed if r!=exe}, "Unexpected update entries")

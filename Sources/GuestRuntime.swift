@@ -93,9 +93,9 @@ enum GuestRuntime {
         return String(cString: value)
     }
     static func validateMapping(enhanceSongs: Bool, unlockPVRate: Bool = false, internal1080: Bool = false,
-                                characterStyle: CharacterMaterialStyle = .original,
+                                characterStyle: CharacterMaterialStyle = .original, songTest: Bool = false,
                                 completion: @escaping (LaunchEvent) -> Void) {
-        let autoplay = AutoPlaySession.enabled
+        let autoplay = songTest || AutoPlaySession.enabled
         let useGoogleSans = GameTextFontSelection.usesGoogleSans
         let launchOverlay = initialOverlay
         DispatchQueue.global(qos: .userInitiated).async {
@@ -132,7 +132,7 @@ enum GuestRuntime {
                 let temp = documents.appendingPathComponent("GuestTemp", isDirectory: true)
                 let access = try ResourceLibrary.open()
                 let layout = try ResourceLayout.locate(access.root)
-                let normalSave: URL
+                var normalSave: URL
                 var modLayers = [String]()
                 let mods=try selectedMods.get()
                 if !mods.isEmpty {
@@ -140,14 +140,18 @@ enum GuestRuntime {
                         root:ModInbox.managedRoot(under:documents).appendingPathComponent("Compositions",isDirectory:true))
                     modLayers = session.paths
                     normalSave = ModInbox.managedRoot(under:documents).appendingPathComponent("Profiles/"+session.profileID!+"/GuestSave", isDirectory: true)
-                    if !FileManager.default.fileExists(atPath: normalSave.path), FileManager.default.fileExists(atPath: originalSave.path) {
+                    if !songTest, !FileManager.default.fileExists(atPath: normalSave.path), FileManager.default.fileExists(atPath: originalSave.path) {
                         try FileManager.default.createDirectory(at: normalSave.deletingLastPathComponent(), withIntermediateDirectories: true)
                         try FileManager.default.copyItem(at: originalSave, to: normalSave)
                     }
                 } else {
                     normalSave = originalSave
                 }
-                try FileManager.default.createDirectory(at: normalSave, withIntermediateDirectories: true)
+                if songTest {
+                    normalSave = try SongBenchmarkSave.source(profile: normalSave, original: originalSave)
+                } else {
+                    try FileManager.default.createDirectory(at: normalSave, withIntermediateDirectories: true)
+                }
                 try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
                 var layers = modLayers + (launchOverlay ?? "").split(separator: ":").map(String.init)
                 let dlc7 = internal1080 && layout.dlcContents.contains(where: { $0.index == 8 })
@@ -177,6 +181,13 @@ enum GuestRuntime {
                 else { setenv("DM_ROMFS_OVERLAY", overlay, 1) }
                 setenv("PJDV_SESSION_OVERLAY", overlay, 1)
                 let save = try AutoPlaySession.saveDirectory(normal: normalSave, temp: temp, enabled: autoplay)
+                if songTest {
+                    let sandbox = temp.appendingPathComponent("AutoPlay", isDirectory: true)
+                    guard save.path.withCString({ file in sandbox.path.withCString { base in pjdvBenchBegin(file, base) } }) == 1 else {
+                        throw NSError(domain: "PJDV.Benchmark", code: Int(pjdvBenchError()),
+                                      userInfo: [NSLocalizedDescriptionKey: benchFailureText(pjdvBenchError())])
+                    }
+                }
                 AppLanguage.prepareSession()
                 // Declare only this import's validated, physically complete
                 // DLC set. Stale folders and unrelated content are not exposed.
@@ -202,6 +213,10 @@ enum GuestRuntime {
                 } } } }
                 let event: LaunchEvent = started != 0 ? .started : .failed(currentStatus())
                 DispatchQueue.main.async { completion(event) }
+            } catch let issue as SongBenchmarkSave.Problem {
+                DispatchQueue.main.async { completion(.failed(issue.playerMessage)) }
+            } catch let error as NSError where error.domain == "PJDV.Benchmark" {
+                DispatchQueue.main.async { completion(.failed(error.localizedDescription)) }
             } catch {
                 DispatchQueue.main.async { completion(.failed(ModImportController.userMessage(error))) }
             }

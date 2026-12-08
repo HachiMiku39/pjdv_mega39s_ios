@@ -2,6 +2,8 @@
 // All UI decisions are supplied by the main-thread host alert.
 #include <stdatomic.h>
 #include <errno.h>
+#include "pjdv_benchmark.h"
+static char isolated_benchmark_exit;
 static _Atomic int session_phase,exit_prompt,exit_decision,exit_error;
 static pthread_mutex_t exit_lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t exit_cv=PTHREAD_COND_INITIALIZER;
@@ -28,15 +30,20 @@ static void exit_recover(int error){
     pjdv_threads_resume();atomic_store(&exit_error,error);atomic_store(&session_phase,2);
     LOG("PJDV exit refused before teardown: errno=%d; guest resumed",error);
 }
-static void *session_exit_run(void *unused){
-    (void)unused;
+static void *session_exit_run(void *context){
     // Dropping only presentation during a pending exit prevents an unavailable
     // drawable from keeping a guest thread outside its checkpoint forever.
     mtl_present_discard(1);
     if(!pjdv_threads_quiesce(5000000000ull)){mtl_present_discard(0);exit_recover(ETIMEDOUT);return NULL;}
-    int error=pjdv_fs_exit_commit();
-    if(error){mtl_present_discard(0);exit_recover(error);return NULL;}
-    LOG("PJDV exit: save commit and durability barrier completed");
+    // Only the benchmark exit entry can supply this token. Its validated,
+    // bound scratch directory will be removed after all threads and files close.
+    if(context == &isolated_benchmark_exit && pjdv_bench_owns_session()){
+        LOG("PJDV exit: discarding isolated benchmark save");
+    } else {
+        int error=pjdv_fs_exit_commit();
+        if(error){mtl_present_discard(0);exit_recover(error);return NULL;}
+        LOG("PJDV exit: save commit and durability barrier completed");
+    }
     atomic_store(&session_phase,5);pjdv_diag_stop();
     pjdv_vibration_session_end();pjdv_audio_session_end();pjdv_avc_session_end();
     dm_gfx_suspend(1);
@@ -61,10 +68,20 @@ static void *session_exit_run(void *unused){
     pjdv_end_game_graphics();dm_gfx_suspend(0);
     return (void *)1;
 }
-static void *session_exit_worker(void *unused){
+static void *session_exit_worker(void *context){
     extern void *objc_autoreleasePoolPush(void);extern void objc_autoreleasePoolPop(void *);
-    void *pool=objc_autoreleasePoolPush();void *released=session_exit_run(unused);objc_autoreleasePoolPop(pool);
+    void *pool=objc_autoreleasePoolPush();void *released=session_exit_run(context);objc_autoreleasePoolPop(pool);
     if(released){extern void pjdv_metal_session_report(void);pjdv_metal_session_report();stage("Guest session released; ready to launch");atomic_store(&session_phase,0);}return NULL;
+}
+// Host-only termination for a completed/aborted isolated benchmark. Ordinary gameplay
+// can only reach the existing, verified eShop exit/confirmation path below.
+int pjdv_bench_request_exit(void) {
+    if(!pjdv_bench_owns_session())return 0;
+    int benchmark=pjdv_bench_phase();if(benchmark!=PJ_BENCH_RESULT && benchmark!=PJ_BENCH_CANCELLED && benchmark!=PJ_BENCH_FAILED)return 0;
+    int phase=2;if(!atomic_compare_exchange_strong(&session_phase,&phase,4))return phase==4 || phase==5;
+    pthread_t worker;int error=pthread_create(&worker,NULL,session_exit_worker,&isolated_benchmark_exit);
+    if(error){atomic_store(&exit_error,error);atomic_store(&session_phase,2);return -1;}
+    pthread_detach(worker);return 1;
 }
 void pjdv_exit_from_shop(uint64_t caller){
     module_t *m=module_of((void *)caller);

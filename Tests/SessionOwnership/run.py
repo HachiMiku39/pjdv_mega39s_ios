@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("PJDV_TEST_ROOT")) as tmp:
     subprocess.run(["xcrun", "swiftc", "-module-cache-path", str(out / "ModuleCache"),
                     str(out / "GuestRuntime.swift"), str(project / "Sources/InputCore.swift"),
                     str(project / "Sources/SongRenderProfile.swift"),
+                    str(project / "Sources/SongBenchmark.swift"), str(project / "Sources/SongBenchmarkHost.swift"),
                     str(tests / "check.swift"), str(out / "native.o"), "-o", str(out / "check")], check=True)
     (out / "ExitMenu").mkdir()
     (out / "ExitMenu/manifest.json").write_text("{}")
