@@ -95,8 +95,20 @@ static void guest_boot_run(const char *rom,const char *dlc,const char *save,cons
     call("_init_libc0");stage("nnosInitialize");((void(*)(uint64_t,uint64_t))required("nnosInitialize"))(main,0);
     call("_init_libc1");call("nninitInitializeSdkModule");call("nninitStartup");call("_init_libc2");
     stage("Guest module constructors");run_module_inits();
-    ((void(*)(int))required("_ZN2nn2os11SetHostArgcEi"))(1);
-    static char *args[]={"PJDV M39",NULL};((void(*)(char **))required("_ZN2nn2os11SetHostArgvEPPc"))(args);
+    static char *default_args[] = {"PJDV M39", NULL};
+    char **guest_args = default_args;
+    int guest_argc = 1;
+#if defined(PJDV_DEVICE_SHADER_QA) && PJDV_DEVICE_SHADER_QA
+    static char *non_toon_args[] = {"PJDV M39", "-no_npr", NULL};
+    const char *test_style = getenv("PJDV_TEST_NO_NPR");
+    if (test_style && strcmp(test_style, "1") == 0) {
+        guest_args = non_toon_args;
+        guest_argc = 2;
+        LOG("PJDV shader QA: passing -no_npr to the game");
+    }
+#endif
+    ((void(*)(int))required("_ZN2nn2os11SetHostArgcEi"))(guest_argc);
+    ((void(*)(char **))required("_ZN2nn2os11SetHostArgvEPPc"))(guest_args);
     pjdv_metal_session_begin();atomic_store(&session_phase,2);call("nnMain");stage("nnMain returned");
 }
 

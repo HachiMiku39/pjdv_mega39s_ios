@@ -18,6 +18,13 @@ final class LauncherInterface: UIView {
     private let artwork = UIImageView(image: UIImage(named: "LauncherArtwork"))
     private let title = UILabel()
     private let resourceIcon = UIImageView(image: UIImage(systemName: "ellipsis.circle"))
+    #if targetEnvironment(macCatalyst)
+    private let windowSize = UIButton(type: .system)
+    @objc private func refreshWindowSizeMenu() {
+        windowSize.setTitle(L("窗口尺寸") + " · " + MacWindowSizeMenu.label(for: MacWindowSizeMenu.selected), for: .normal)
+        windowSize.menu = MacWindowSizeMenu.make()
+    }
+    #endif
     private let resourceStatus: UILabel
     private let resourceActions: [UIButton]
     private var wideConstraints = [NSLayoutConstraint]()
@@ -118,7 +125,19 @@ final class LauncherInterface: UIView {
         Self.style(autoplay, symbol: "play.circle")
         experiments.setTitle(L("图形实验"), for: .normal)
         Self.style(experiments, symbol: "sparkles")
-        let settings = Self.group(title: L("游戏设置"), buttons: [quality, language, gameTextFont, sticks])
+        var settingButtons = [quality, language, gameTextFont, sticks]
+        #if targetEnvironment(macCatalyst)
+        windowSize.accessibilityIdentifier = "launcher.macWindowSize"
+        windowSize.showsMenuAsPrimaryAction = true
+        Self.style(windowSize, symbol: "macwindow")
+        refreshWindowSizeMenu()
+        // The launcher is recreated when the game's UI language changes.
+        UIMenuSystem.main.setNeedsRebuild()
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshWindowSizeMenu),
+                                               name: MacWindowSizeMenu.changed, object: nil)
+        settingButtons.insert(windowSize, at: 1)
+        #endif
+        let settings = Self.group(title: L("游戏设置"), buttons: settingButtons)
         let labs = Self.group(title: L("实验功能"), buttons: [autoplay, experiments])
         preferences.axis = .horizontal; preferences.alignment = .fill; preferences.distribution = .fillEqually; preferences.spacing = 16
         preferences.addArrangedSubview(settings); preferences.addArrangedSubview(labs)

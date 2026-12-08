@@ -13,8 +13,8 @@ from contextlib import contextmanager
 
 
 DMG_SHA256 = "23959b54c1a1023b178ad53f34b493f4042c39ce00134750d71a571691375c71"
-PATCH_SHA256 = "82e170b06811f7480408aaf00567ba86af1478f1c38bf589b3578b707042fd1e"
-TARGET_EXECUTABLE_SHA256 = "a303ef39040f2926c0be64dddee83c1d2d57b1037682f7c9cbbc52bb96ef2354"
+PATCH_SHA256 = "72b97eeebe449284d13c10702aff4a6e929549b1dcf840bdf72496a98808cf4e"
+TARGET_EXECUTABLE_SHA256 = "3ab334e368f8aeb8562b1ad054a671657c43c0318ac7b71281bf3eb7e55f8c1d"
 SCRIPT_DIR = Path(__file__).resolve().parent
 
 
@@ -29,10 +29,10 @@ def digest(path):
 def verify_app(app, build):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if (info.get("CFBundleShortVersionString"), info.get("CFBundleVersion"),
-            info.get("CFBundleIdentifier")) != ({"1": "0.2.0", "8": "0.2.2"}[build], build, "com.local.switchioslab"):
+            info.get("CFBundleIdentifier")) != ({"1": "0.2.0", "9": "0.2.3"}[build], build, "com.local.switchioslab"):
         raise ValueError("Unexpected PJDV M39 app version for build " + build)
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
-    if build == "8" and digest(app / "Contents/MacOS/PJDVM39") != TARGET_EXECUTABLE_SHA256:
+    if build == "9" and digest(app / "Contents/MacOS/PJDVM39") != TARGET_EXECUTABLE_SHA256:
         raise ValueError("The reconstructed executable differs from the verified release candidate")
 
 
@@ -74,7 +74,7 @@ def rebuild(source, patch, target):
     if target.suffix.lower() != ".app" or os.path.lexists(target) or source in target.parents:
         raise ValueError("Choose a new .app path outside the original app")
     if not patch.is_file() or digest(patch) != PATCH_SHA256:
-        raise ValueError("The host update does not match the 0.2.2 release")
+        raise ValueError("The host update does not match the 0.2.3 release")
     # Verify and publish on the destination volume, even when the input is a DMG.
     with tempfile.TemporaryDirectory(prefix=".pjdv-update-", dir=target.parent) as work:
         candidate = Path(work) / "PJDVM39.app"
@@ -82,7 +82,7 @@ def rebuild(source, patch, target):
             verify_app(base, "1")
             subprocess.run([sys.executable, str(SCRIPT_DIR / "pjdv_host_update.py"), "apply",
                             "mac", str(base), str(patch), str(candidate)], check=True)
-        verify_app(candidate, "8")
+        verify_app(candidate, "9")
         publish(candidate, target)
     print("Ready:", target)
 

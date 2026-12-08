@@ -128,7 +128,7 @@ def restore(packed, guest, layout):
 
 
 BASE_VERSION = ("0.2.0", "1")
-RELEASE_VERSION = ("0.2.2", "8")
+RELEASE_VERSION = ("0.2.3", "9")
 
 
 def version(root, path, expected):

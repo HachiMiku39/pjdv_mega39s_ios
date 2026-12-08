@@ -44,6 +44,16 @@ enum AppLanguage {
     static func configure(available: [String]) {}
     static func prepareSession() {}
 }
+enum GameTextFontSelection { static let usesGoogleSans = false }
+enum ModInbox {
+    static func managedRoot(under documents: URL) -> URL { documents.appendingPathComponent("Mods") }
+}
+enum GameTextFontOverlay {
+    static func prepare(rom: URL, dlc: URL, dlcIndexes: [Int], layers: inout [String],
+                        temp: URL, language: String) throws -> URL {
+        fatalError("unexpected custom font in session ownership test")
+    }
+}
 enum GameRenderingAssets { static func root(_ layout: ResourceLayout) throws -> URL { testRoot } }
 enum ModSessionUI { static func prepare(bundle: URL, layers: [String], temp: URL, language: String) throws -> URL { bundle } }
 enum ModImportController { static func userMessage(_ error: Error) -> String { error.localizedDescription } }

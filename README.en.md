@@ -2,6 +2,18 @@
 
 [简体中文](README.md) | **English**
 
+## 0.2.3 · build 9
+
+**Graphics and frame pacing.** iPhone and iPad offer the original scene resolution or internal 720p. Mac also offers internal 1080p. Game output tops out at 1080p. The Mac window can independently use 720p, 1080p, 1440p, 2160p or Match Display. Enable MetalFX, PV frame interpolation and 120 Hz notes and UI under Experiments.
+
+On the same 84-second stretch of Ghost Rule EXTREME, the M3 Max rendered the stage at 59.84 FPS at 720p and 59.69 FPS at 1080p. With high-refresh notes on, the OS presented 111.27 and 111.14 FPS respectively. Character, stage, depth and antialiasing passes were verified at 1920×1080. [Image comparison](Reports/0.2.3/character-720-vs-1080.png) · [Measurements and limitations](Reports/RELEASE-0.2.3.md#english)
+
+**Install.** Download the offline update ZIP for your platform. On Mac, run Update-PJDVM39-Mac.command and select your original 0.2.0 build 1 DMG and an output directory. For iPad or iPhone, run the command below with Python 3.9 or later, then sign the resulting IPA using your existing application identifier and signing identity. Both updates use the original build 1 file. [Download 0.2.3](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.2.3)
+
+```sh
+python3 pjdv_ios_update.py /path/to/build1-unsigned.ipa PJDVM39-0.2.0b1-to-0.2.3-iOS-host-update.zip /path/to/PJDVM39-0.2.3-iOS-unsigned.ipa
+```
+
 ## 0.2.2 · build 8
 
 With **Game Settings → Game font → Google Sans** enabled, the MORE MORE JUMP! wardrobe now displays all of 花里みのり (Hanasato Minori) in the bundled Noto Sans CJK font and shows the final character of 日野森雫 (Hinomori Shizuku). On Mac, we checked both names and the song title 愛Dee / 爱Dee in Simplified Chinese with MORE MORE JUMP! and X Song Pack active together. Existing font caches can be kept during the upgrade. [Mac screenshot comparison](Reports/RELEASE-0.2.2.md#english)
@@ -223,7 +235,8 @@ The runtime still uses the adapted JP v1.0.9 program; it does not execute arbitr
 | OS | iOS/iPadOS 17+; build 10 targets M1/macOS Big Sur 11+ through Mac Catalyst 14. Actual iOS 17/Big Sur startup still needs corresponding hardware testing. |
 | GPU | Apple GPU family 7+ (A14/M1 generation). Families 7/8 use the lower tier; actual performance is unqualified. |
 | iPhone | Experimental; maximum1080p, default native60. build17 allows60→120 research on family9+ devices with an actual120Hz display; phone rhythm regression is pending. |
-| iPad/Mac | Lower tier: up to 1080p. M3 or newer Mac/iPad with family 9+: 1440p or screen-matched output. The game retains a 16:9 aspect ratio. |
+| Game resolution and Mac window | Version 0.2.3 offers original or internal 720p on iPhone and iPad. Macs also offer internal 1080p when the display can fit it. Enable MetalFX spatial upscaling and PV frame interpolation under Experiments. Game output is capped at 1080p. Mac window sizes are 720p, 1080p, 1440p, 2160p or Match Display, proportionally limited to the current display’s usable physical pixels. |
+| 120 Hz notes and UI (experimental) | On a 120 Hz-capable display, enable this in the in-game graphics menu under Experiments. During rhythm play, the stage targets native 60 FPS. Moving notes can be drawn between stage frames, preserving the game's input and judgment timing. The option defaults to off, uses SDR, and falls back when paused, outside rhythm play, or in Low Power Mode. |
 | MetalFX Spatial | Integrated into game output scaling, including its UI. This is neither native high-resolution 3D rendering nor temporal reconstruction. |
 | Game HDR mapping | Disabled on the lower tier. Experimental and off by default on family 9+. Expands highlights from the original floating-point scene while retaining the SDR tonal baseline; assets are not native HDR. Independent EDR output and a character-scene sample passed on M4 in 0.1.4. The revised iOS Metal 3 path, UI protection and more songs still need device/frame comparisons. |
 | 30→60 / 60→120 | Real-game research uses an image optical-flow algorithm, **not MetalFX frame interpolation**, and defaults to off, with explicit menu opt-in. M4 ProMotion has shown source60 + generated60 and about 120 actual presentations/s. Visual quality and rhythm timing remain unqualified. Standalone MetalFX frame interpolation requires iOS/Mac Catalyst 26. The lower tier has no120FPS; build17 permits60→120 on eligible120Hz family9+ iPhones. |

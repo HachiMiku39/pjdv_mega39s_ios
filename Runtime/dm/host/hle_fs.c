@@ -449,7 +449,8 @@ int dm_overlay_file(const char *rel, char *out, size_t n) {
     if (n) out[0] = 0;
     return 0;
 }
-static int rom_overlay_path(const mount_t *m, const char *rest, char *out, size_t n) {
+static int rom_overlay_path(const mount_t *m, const char *rest, char *out, size_t n, int *base) {
+    if (base) *base = 0;
     char *roots = strdup(m->overlay);
     if (!roots) die("rom overlay 路径分配失败");
     char *save = NULL;
@@ -461,12 +462,13 @@ static int rom_overlay_path(const mount_t *m, const char *rest, char *out, size_
     }
     int found = root_path(m->dir, rest, out, n) && !access(out, F_OK);
     free(roots);
-    if (found) return 1;
+    if (found) { if (base) *base = 1; return 1; }
     errno = ENOENT; return 0;
 }
 // create 只准最后一段尚不存在；中间目录仍需精确命中。
 // create only allows the last component to not exist yet; intermediate directories still need an exact match.
-static int host_path_ex(const char *p, char *out, size_t n, int *ro, int create) {
+static int host_path_source(const char *p, char *out, size_t n, int *ro, int create, int *base) {
+    if (base) *base = 0;
     const char *c = strchr(p, ':');
     if (!c) { errno = ENOENT; return 0; }
     size_t ln = c - p;
@@ -487,7 +489,8 @@ static int host_path_ex(const char *p, char *out, size_t n, int *ro, int create)
                 return 1;
         }
 #endif
-        if (g_mnt[i].overlay[0] && !create) return rom_overlay_path(&g_mnt[i], rest, out, n);
+        if (g_mnt[i].overlay[0] && !create) return rom_overlay_path(&g_mnt[i], rest, out, n, base);
+        if (base) *base = g_mnt[i].ro;
 #if defined(DM_GAME_M39)
         if(g_mnt[i].ro && !create)return root_path(g_mnt[i].dir,rest,out,n);
 #endif
@@ -507,6 +510,9 @@ static int host_path_ex(const char *p, char *out, size_t n, int *ro, int create)
         return 1;
     }
     errno = ENOENT; return 0;
+}
+static int host_path_ex(const char *p, char *out, size_t n, int *ro, int create) {
+    return host_path_source(p,out,n,ro,create,NULL);
 }
 static int host_path(const char *p, char *out, size_t n, int *ro) { return host_path_ex(p, out, n, ro, 0); }
 static int set_guest_name(const char *hp, const char *path) {
@@ -762,7 +768,8 @@ HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv；挂载表常驻，卸载为空操�
 // There are only two read entry points: ReadFile in this file and the startup prefetch in hle_tact.c, both going through dm_data_pread. Files without .holes take the original path with zero extra overhead.
 typedef struct { int64_t size; int n; int64_t *log, *len, *phys; char name[40]; } holemap;   // 保留段：原始起点 / 长度 / 在剔零文件里的起点 | Kept segment: original start / length / start in the zero-stripped file
 static _Atomic uint64_t g_hole_reads;   // 读到零段的次数：正常应为 0（零段是砍掉的过场视频 / 旧版音乐，游戏不该来读）；非 0 = 砍错了 | Number of reads that hit a zero-filled range: should normally be 0 (zero-filled ranges are stripped cutscene videos / old-version music the game should not come to read); non-zero = stripped wrongly
-static holemap *g_hm[4096];
+static holemap *g_hm[sizeof g_fmode];
+#include "pjdv_adp_resolution.inc"
 static holemap *hm_load(const char *hostpath) {
     char hp2[1100]; if (snprintf(hp2, sizeof hp2, "%s.holes", hostpath) >= (int)sizeof hp2) return NULL;
     FILE *f = fopen(hp2, "r"); if (!f) return NULL;
@@ -785,7 +792,7 @@ static holemap *hm_load(const char *hostpath) {
     return m;
 }
 void dm_data_note_fd(int fd, const char *hostpath) {   // 打开资源档案后调：有区段表就登记 | Called after opening a resource archive: register it if there is an extent table
-    if (fd < 0 || fd >= 4096) return;
+    if ((unsigned)fd >= sizeof g_fmode) return;
     g_hm[fd] = hm_load(hostpath);
 }
 int64_t dm_data_logical_size(const char *hostpath, int64_t phys_size) {   // 列目录 / 取大小用：有区段表报原始大小 | For directory listing / size queries: report the original size when there is an extent table
@@ -793,7 +800,10 @@ int64_t dm_data_logical_size(const char *hostpath, int64_t phys_size) {   // 列
     FILE *f = fopen(hp2, "r"); if (!f) return phys_size; long long size = -1; int ok = fscanf(f, "size %lld", &size) == 1; fclose(f); return ok && size >= 0 ? size : phys_size;
 }
 ssize_t dm_data_pread(int fd, void *buf, size_t n, off_t off) {   // 语义同 pread（可能短读）；剔零档案按区段表换算 | Same semantics as pread (may short-read); zero-stripped archives are translated through the extent table
-    holemap *m = fd >= 0 && fd < 4096 ? g_hm[fd] : NULL;
+    if (off < 0) { errno = EINVAL; return -1; }
+    pjdv_adp_view view;
+    if (pjdv_adp_get(fd,&view)) return pjdv_adp_read(&view,fd,buf,n,off);
+    holemap *m = (unsigned)fd < sizeof g_fmode ? g_hm[fd] : NULL;
     if (!m) return pread(fd, buf, n, off);
     if (off >= m->size) return 0;
     if ((int64_t)n > m->size - off) n = (size_t)(m->size - off);
@@ -821,7 +831,9 @@ ssize_t dm_data_pread(int fd, void *buf, size_t n, off_t off) {   // 语义同 p
     return (ssize_t)done;
 }
 HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Result, h_fs_OpenFile, uint64_t *out, const char *path, int mode) {
-    HP(path);
+    PATH_LOCK();
+    char hp[1024]; int ro = 0, base = 0;
+    if (!host_path_source(path,hp,sizeof hp,&ro,0,&base)) return err_res("path",path);
     if (mode & (MODE_WRITE | MODE_APPEND)) RW();
     int fd = open(hp, (mode & (MODE_WRITE | MODE_APPEND)) ? ((mode & MODE_READ) ? O_RDWR : O_WRONLY) : O_RDONLY);
     if (fd < 0) return err_res("open", hp);
@@ -829,7 +841,11 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
     if (S_ISDIR(st.st_mode)) { close(fd); return RES_PATH_NOT_FOUND; }
     if (fd >= (int)sizeof g_fmode) die("fd 超出表");
     g_fmode[fd] = (uint8_t)mode; *out = (uint64_t)fd;
-    g_hm[fd] = NULL; if (!(mode & (MODE_WRITE | MODE_APPEND))) dm_data_note_fd(fd, hp);
+    g_hm[fd] = NULL;
+    if (!(mode & (MODE_WRITE | MODE_APPEND))) {
+        dm_data_note_fd(fd, hp);
+        if (ro && S_ISREG(st.st_mode)) pjdv_adp_opened(fd,hp,st.st_size,base);
+    }
     { const char *c = strchr(path, ':'); size_t ln = c ? (size_t)(c - path) : 0; g_fsave[fd] = 0;
       for (int i = 0; c && i < g_nmnt; i++) if (strlen(g_mnt[i].name) == ln && !strncmp(g_mnt[i].name, path, ln)) g_fsave[fd] = g_mnt[i].commit[0] != 0; }
     fslog_init();
@@ -885,7 +901,10 @@ HLE_FORCE("_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", "fsp
 }
 HLE_FORCE("_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE", "fsp-srv → fstat(2)", Result, h_fs_GetFileSize, int64_t *out, uint64_t h) {
     struct stat st; if (fstat((int)h, &st)) return err_res("fstat", "fd");
-    *out = (int)h < 4096 && g_hm[(int)h] ? g_hm[(int)h]->size : st.st_size; return RES_OK;
+    pjdv_adp_view view;
+    if (pjdv_adp_get((int)h,&view)) *out = view.size;
+    else *out = h < sizeof g_fmode && g_hm[h] ? g_hm[h]->size : st.st_size;
+    return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", "fsp-srv → ftruncate(2)", Result, h_fs_SetFileSize, uint64_t h, int64_t sz) {
     if (!ftruncate((int)h, sz)) return RES_OK;
@@ -894,7 +913,8 @@ HLE_FORCE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", "fsp-srv → ftruncate(2)
 }
 HLE_FORCE("_ZN2nn2fs9FlushFileENS0_10FileHandleE", "fsp-srv；宿主 write 已进页缓存，刷新为空操作", Result, h_fs_FlushFile, uint64_t h) { (void)h; return RES_OK; }
 HLE_FORCE("_ZN2nn2fs9CloseFileENS0_10FileHandleE", "fsp-srv → close(2)", void, h_fs_CloseFile, uint64_t h) { g_fmode[(int)h & 0xffff] = 0; g_fsave[(int)h & 0xffff] = 0;
-    if ((int)h >= 0 && (int)h < 4096 && g_hm[(int)h]) { holemap *m = g_hm[(int)h]; g_hm[(int)h] = NULL; free(m->log); free(m->len); free(m->phys); free(m); }
+    if (h < sizeof g_fmode && g_hm[h]) { holemap *m = g_hm[h]; g_hm[h] = NULL; free(m->log); free(m->len); free(m->phys); free(m); }
+    pjdv_adp_closed((int)h);
     close((int)h); }
 HLE_FORCE("_ZN2nn2fs15GetFileOpenModeENS0_10FileHandleE", "fsp-srv；打开方式由宿主记录", int, h_fs_GetFileOpenMode, uint64_t h) { return g_fmode[(int)h & 0xffff]; }
 
@@ -944,7 +964,7 @@ HLE_FORCE("_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", "fsp-srv → 
 
 // ---------- 目录 ----------
 // ---------- Directories ----------
-typedef struct dirh { DIR *d; char path[1024]; DIR *od; char opath[1024]; DirectoryEntry *snap; int64_t nsnap, psnap; int mode; struct dirh *next; } dirh_t;
+typedef struct dirh { DIR *d; char path[1024]; DIR *od; char opath[1024]; DirectoryEntry *snap; int64_t nsnap, psnap; int mode, ro; struct dirh *next; } dirh_t;
 static dirh_t *g_owned_dirs;
 static void dir_snapshot(dirh_t *h, const mount_t *m, const char *rest) {
     char *roots = strdup(m->overlay);
@@ -981,7 +1001,7 @@ static void dir_snapshot(dirh_t *h, const mount_t *m, const char *rest) {
     for (int j = 0; j < nn; j++) {
         strlcpy(h->snap[j].name, names[j], sizeof h->snap[j].name);
         struct stat st;
-        int found = 0;
+        int found = 0, base = 0;
         const char *name = names[j];
         if (!root && rest_len + strlen(name) + 2 <= 2048 && *name &&
             !strchr(name, '/') && strcmp(name, ".") && strcmp(name, "..")) {
@@ -991,22 +1011,22 @@ static void dir_snapshot(dirh_t *h, const mount_t *m, const char *rest) {
                 if (!*dir) continue;
                 strlcpy(resolved, dir, 1024);
                 if (path_component(resolved, 1024, name, 0, 1) && !access(resolved, F_OK)) {
-                    found = !stat(resolved, &st);
+                    found = !stat(resolved, &st); base = layer == nr;
                     break;
                 }
             }
         } else {
             snprintf(rel, 2048, "%s/%s", rest, names[j]);
-            found = rom_overlay_path(m, rel, resolved, 1024) && !stat(resolved, &st);
+            found = rom_overlay_path(m, rel, resolved, 1024, &base) && !stat(resolved, &st);
         }
-        if (found) { h->snap[j].type = S_ISDIR(st.st_mode) ? ENT_DIR : ENT_FILE; h->snap[j].size = S_ISDIR(st.st_mode) ? 0 : dm_data_logical_size(resolved, st.st_size); }
+        if (found) { h->snap[j].type = S_ISDIR(st.st_mode) ? ENT_DIR : ENT_FILE; h->snap[j].size = S_ISDIR(st.st_mode) ? 0 : pjdv_adp_directory_size(resolved, dm_data_logical_size(resolved, st.st_size), m->ro, base); }
     }
     free(parents); free(resolved); free(rel); free(guest); free(parent); free(all); free(names); free(roots);
 }
 HLE_FORCE("_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", "fsp-srv → opendir(3)", Result, h_fs_OpenDirectory, uint64_t *out, const char *path, int mode) {
     HP(path); DIR *d = opendir(hp);
     if (!d) return err_res("opendir", hp);
-    dirh_t *h = calloc(1, sizeof *h); h->d = d; strlcpy(h->path, hp, sizeof h->path); h->mode = mode;
+    dirh_t *h = calloc(1, sizeof *h); h->d = d; strlcpy(h->path, hp, sizeof h->path); h->mode = mode; h->ro = ro;
     const char *c = strchr(path, ':');
     if (c) for (int i = 0; i < g_nmnt; i++) if (g_mnt[i].overlay[0] && strlen(g_mnt[i].name) == (size_t)(c - path) && !strncmp(g_mnt[i].name, path, (size_t)(c - path))) {
         dir_snapshot(h, &g_mnt[i], c + 1); break;
@@ -1026,7 +1046,7 @@ HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandl
         if (!(h->mode & (isdir ? DIRMODE_DIR : DIRMODE_FILE))) continue;
         DirectoryEntry *o = &ents[n++]; memset(o, 0, sizeof *o);
         if (!guest_name(h->path, e->d_name, o->name, sizeof o->name)) { *count = n - 1; return err_res("directory name", c); }
-        o->type = isdir ? ENT_DIR : ENT_FILE; o->size = isdir ? 0 : dm_data_logical_size(c, st.st_size);
+        o->type = isdir ? ENT_DIR : ENT_FILE; o->size = isdir ? 0 : pjdv_adp_directory_size(c, dm_data_logical_size(c, st.st_size), h->ro, h->ro);
     }
     *count = n; return RES_OK;
 }

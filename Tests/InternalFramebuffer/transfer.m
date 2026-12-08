@@ -19,7 +19,6 @@ static void defer_obj_release(id resource) {}
 static void rp_end(void) {}
 static void args_dirty_all(void) {}
 static NSUInteger mip_extent(NSUInteger size, NSUInteger level) { return MAX(size >> level, 1u); }
-static long pjdv_raster_edge(long edge, int promoted) { return promoted ? lround(1.5 * edge) : edge; }
 
 static id<MTLBlitCommandEncoder> blit(void) {
     if (!g_blit) g_blit = [g_cb blitCommandEncoder];
@@ -47,13 +46,14 @@ static void enc_b_copy_buffer_texture(id encoder, id buffer, NSUInteger offset, 
 }
 #include "pjdv_internal_transfer.inc"
 
-static BOOL checkFormat(id<MTLCommandQueue> queue, MTLPixelFormat format, int bpp) {
+static BOOL checkFormat(id<MTLCommandQueue> queue, MTLPixelFormat format, int bpp, double scale) {
     const int w = 17, h = 11, offset = 4, row = w * bpp + 13;
     const size_t length = offset + row * h + 16;
     const uint8_t guard = 0x9e;
     NVNcopyRegion guest = {.xoffset=1, .yoffset=3, .width=w, .height=h, .depth=1};
-    NVNcopyRegion physical = pjdv_physical_region(guest, 1);
-    if (physical.xoffset != 2 || physical.yoffset != 5 || physical.width != 25 || physical.height != 16) return NO;
+    NVNcopyRegion physical = pjdv_physical_region(guest, scale);
+    if (physical.xoffset != 2 || physical.yoffset != (scale == 1.5 ? 5 : 6) ||
+        physical.width != (scale == 1.5 ? 25 : 34) || physical.height != (scale == 1.5 ? 16 : 22)) return NO;
 
     id<MTLBuffer> input = [g_dev newBufferWithLength:length options:MTLResourceStorageModeShared];
     id<MTLBuffer> result = [g_dev newBufferWithLength:length options:MTLResourceStorageModeShared];
@@ -115,12 +115,13 @@ int main(void) {
             {MTLPixelFormatRGBA16Float, 8}, {MTLPixelFormatDepth16Unorm, 2}, {MTLPixelFormatDepth32Float, 4}
         };
         for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-            if (!checkFormat(queue, cases[i].format, cases[i].bytes)) {
+            if (!checkFormat(queue, cases[i].format, cases[i].bytes, 1.5) ||
+                !checkFormat(queue, cases[i].format, cases[i].bytes, 2.0)) {
                 fprintf(stderr, "Framebuffer transfer failed for Metal format %lu\n", (unsigned long)cases[i].format);
                 return 1;
             }
         }
-        printf("%s: all 6 framebuffer transfers passed (physical samples, round trip and buffer guards).\n", g_dev.name.UTF8String);
+        printf("%s: all 12 framebuffer transfers passed (physical samples, round trip and buffer guards).\n", g_dev.name.UTF8String);
     }
     return 0;
 }

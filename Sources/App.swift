@@ -10,6 +10,8 @@ import Darwin
     static func displaySnapshot() -> [String: NSNumber]
     @objc(displaySnapshotForSystemFrame:) static func displaySnapshot(forSystemFrame frame: CGRect) -> [String: NSNumber]
     static func configureLaunchWindow()
+    static func windowSizePreset() -> String
+    @objc(selectWindowSizePreset:) static func selectWindowSizePreset(_ preset: String)
 }
 private enum MacDisplay {
     static let plugin: MacDisplayPlugin.Type? = {
@@ -27,10 +29,29 @@ private enum MacDisplay {
     }
 }
 
+@MainActor
+enum MacWindowSizeMenu {
+    static let changed = Notification.Name("PJDVWindowSizePresetDidChange")
+    static var selected: String { MacDisplay.plugin?.windowSizePreset() ?? "1080p" }
+    static func label(for preset: String) -> String {
+        preset == "screen" ? L("匹配屏幕可用区域") : preset
+    }
+    static func make() -> UIMenu {
+        let actions = ["720p", "1080p", "1440p", "screen", "2160p"].map { preset in
+            UIAction(title: label(for: preset), state: preset == selected ? .on : .off) { _ in
+                MacDisplay.plugin?.selectWindowSizePreset(preset)
+                UIMenuSystem.main.setNeedsRebuild()
+            }
+        }
+        return UIMenu(title: L("窗口尺寸"), children: actions)
+    }
+}
+
 #endif
 @MainActor
 struct GameOutputDisplay {
     let panel: CGSize
+    let maximumRefresh: Int
     let desktop: CGSize
     let scale: CGFloat
     @discardableResult
@@ -53,6 +74,7 @@ struct GameOutputDisplay {
         let screen = view.window?.windowScene?.screen ?? UIScreen.main
         #if targetEnvironment(macCatalyst)
         let info = MacDisplay.snapshot(for: view)
+        maximumRefresh = info["maximumRefresh"]?.intValue ?? screen.maximumFramesPerSecond
         panel = CGSize(width: info["physicalWidth"]?.doubleValue ?? 0, height: info["physicalHeight"]?.doubleValue ?? 0)
         desktop = CGSize(width: info["desktopWidth"]?.doubleValue ?? 0, height: info["desktopHeight"]?.doubleValue ?? 0)
         // Catalyst view coordinates can have a different scale from AppKit points.
@@ -60,6 +82,7 @@ struct GameOutputDisplay {
             scale = CGFloat(pixels.doubleValue) / width
         } else { scale = screen.scale }
         #else
+        maximumRefresh = screen.maximumFramesPerSecond
         panel = GameDisplayPolicy.orientedPanel(screen.nativeBounds.size, displayBounds: screen.bounds.size)
         desktop = panel
         scale = screen.scale
@@ -128,6 +151,9 @@ private func rtStageSupported(_ device: UnsafeMutableRawPointer) -> Int32
 @_silgen_name("pjdv_hdr_status") private func hdrStatus() -> Int32
 
 @_silgen_name("pjdv_set_game_frame_generation") private func setGameFG(_ mode: Int32)
+@_silgen_name("pjdv_has_note_ui_backend") private func hasNoteUIBackend() -> Int32
+@_silgen_name("pjdv_request_note_ui") private func requestNoteUI(_ enabled: Int32)
+@_silgen_name("pjdv_guest_rhythm_playback") private func guestRhythmPlayback() -> Int32
 @_silgen_name("pjdv_game_frame_generation_mode") private func gameFGMode() -> Int32
 
 // GPU family is separate from operating-system and feature availability.
@@ -148,6 +174,12 @@ private enum DeviceGraphicsProfile {
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     #if targetEnvironment(macCatalyst)
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        if builder.system == .main {
+            builder.insertChild(MacWindowSizeMenu.make(), atStartOfMenu: .window)
+        }
+    }
     static func main() {
         // AppKit can finish restoring windows before UIKit calls its delegate.
         MacDisplay.plugin?.configureLaunchWindow()
@@ -163,6 +195,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let configuration = UISceneConfiguration(name: "Main", sessionRole: session.role)
         configuration.delegateClass = SceneDelegate.self
         return configuration
+    }
+}
+
+@MainActor
+enum DisplayActivity {
+    private static var owners = Set<ObjectIdentifier>()
+
+    static func keepAwake(_ active: Bool, for owner: AnyObject) {
+        let id = ObjectIdentifier(owner)
+        if active { owners.insert(id) } else { owners.remove(id) }
+        UIApplication.shared.isIdleTimerDisabled = !owners.isEmpty
     }
 }
 
@@ -185,6 +228,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         #endif
     }
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        if let game = window?.rootViewController as? LabController {
+            DisplayActivity.keepAwake(true, for: game)
+        }
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        if let game = window?.rootViewController as? LabController {
+            requestNoteUI(0)
+            DisplayActivity.keepAwake(false, for: game)
+        }
+    }
+
     func sceneDidDisconnect(_ scene: UIScene) {
         guard let window, let game = window.rootViewController as? LabController else { return }
         game.detach(from: window)
@@ -213,10 +269,12 @@ final class LabController: UIViewController {
     fileprivate func attach(to window: UIWindow) {
         sessionWindow = window
         window.rootViewController = self
+        DisplayActivity.keepAwake(window.windowScene?.activationState == .foregroundActive, for: self)
     }
 
     fileprivate func detach(from window: UIWindow) {
         guard sessionWindow === window else { return }
+        DisplayActivity.keepAwake(false, for: self)
         input.clear()
         heldKeyboardKeys.removeAll()
         virtualPad?.releaseButtons()
@@ -259,14 +317,20 @@ final class LabController: UIViewController {
     private var pendingExitError: Int32 = 0
     private var backgroundObserver: NSObjectProtocol?
     private var displayObserver: NSObjectProtocol?
+    private var chartDisplayHz = 0
+    private var chartMenuLowPower = false
     private var menuPanel: CGSize?
     private var limitedOutput: CGSize?
     private let performance = PerformanceWindow(frame: .zero)
     private let padToggle = UIButton(type: .system)
     private let outputToggle = UIButton(type: .system)
     private let autoplayBadge = UILabel()
-    private var outputPreferenceKey: String { DeviceGraphicsProfile.policy.conservative ? "entryOutputResolution" : "outputResolution" }
-    private var outputMode = UserDefaults.standard.string(forKey: DeviceGraphicsProfile.policy.conservative ? "entryOutputResolution" : "outputResolution") ?? "1080p"
+    private let graphicsPreferences = GameGraphicsPreferences(defaults: .standard, conservative: DeviceGraphicsProfile.policy.conservative)
+    private var requestedInterpolation: Int32 = 0
+    private var appliedInterpolation: Int32 = 0
+    private var rhythmPlayback: Int32 = 0
+    private var sceneMode: InternalSceneResolution.Mode = .hd
+    private var spatialEnabled: Bool { supportsMetalFX && graphicsPreferences.metalFX }
     private var hdrEnabled = ProcessInfo.processInfo.environment["PJDV_GAME_HDR"] == "1" || UserDefaults.standard.bool(forKey: "gameHDREnabled")
     private var supportsHDR: Bool {
         #if targetEnvironment(simulator)
@@ -451,19 +515,14 @@ final class LabController: UIViewController {
             return
         }
         #endif
-        let quality = GameRenderProfile.prepareSession()
-        setGameFG(0)
+        let quality = GameRenderProfile.prepareSession(for: sessionWindow ?? view)
+        selectInterpolation(0)
         setNativeFPS(60)
         supportsMetalFX = metalFXSupported(Unmanaged.passUnretained(device as AnyObject).toOpaque()) != 0
-        if UserDefaults.standard.string(forKey: outputPreferenceKey) == nil {
-            outputMode = DeviceGraphicsProfile.policy.defaultOutput(phone: isPhone, metalFX: supportsMetalFX, mac: isMac)
-        }
-        outputMode = GameDisplayPolicy.outputMode(outputMode, phone: isPhone, conservative: DeviceGraphicsProfile.policy.conservative, mac: isMac)
-        let launchFG = GameFrameGenerationPolicy.launchMode(ProcessInfo.processInfo.environment["PJDV_GAME_FG"], permits120: supportsGame120)
-        if launchFG != 0 { hdrEnabled = false; setGameFG(launchFG) }
-        NSLog("PJDV GPU policy family=%d conservative=%d HDR=%d RT=%d output=%@", DeviceGraphicsProfile.policy.family,
-              DeviceGraphicsProfile.policy.conservative ? 1 : 0, DeviceGraphicsProfile.policy.allowsHDR ? 1 : 0,
-              DeviceGraphicsProfile.policy.allowsRayTracing ? 1 : 0, outputMode)
+        sceneMode = quality.sceneMode
+        let testMode = ProcessInfo.processInfo.environment["PJDV_GAME_FG"]
+        let launchFG = GameFrameGenerationPolicy.launchMode(testMode ?? String(graphicsPreferences.interpolation), permits120: supportsGame120)
+        if launchFG != 0 { hdrEnabled = false; selectInterpolation(launchFG) }
         NSLog("PJDV MetalFX available=%d", supportsMetalFX ? 1 : 0)
         supportsRTStage = DeviceGraphicsProfile.policy.allowsRayTracing && rtStageSupported(Unmanaged.passUnretained(device as AnyObject).toOpaque()) != 0
         let rtEnabled = ProcessInfo.processInfo.environment["PJDV_RT_STAGE"] == "1" || UserDefaults.standard.bool(forKey: "rtStageShadowEnabled")
@@ -555,7 +614,8 @@ final class LabController: UIViewController {
         updatePadVisibility()
         AppLanguage.prepareSession()
         GuestRuntime.validateMapping(enhanceSongs: quality.enhanceSongs, unlockPVRate: quality.unlockPVRate,
-                                     internal1080: quality.internal1080) { [weak self] event in
+                                     internal1080: quality.internal1080,
+                                     characterStyle: GameRenderProfile.characterStyle) { [weak self] event in
             guard let self, Self.sessions.current === self else { return }
             switch event {
             case .status(let message): self.guestStatus = message
@@ -591,7 +651,7 @@ final class LabController: UIViewController {
         status.isHidden = !debugVisible
         if let canvas = metalView {
             let display = GameOutputDisplay(for: canvas)
-            if menuPanel != display.panel { applyOutputMode() }
+            if menuPanel != display.panel || chartDisplayHz != display.maximumRefresh { applyOutputMode() }
             else { updateDrawable(canvas, display: display) }
         }
         performance.place(in: layout.metrics, controlsExpanded: !(virtualPad?.isHidden ?? true) && duoPose != .tabletop, compact: isPhone)
@@ -604,6 +664,16 @@ final class LabController: UIViewController {
     }
 
     private func pollSession() {
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        if lowPower != chartMenuLowPower { applyOutputMode() }
+        refreshInterpolation()
+        if hasNoteUIBackend() != 0 && graphicsPreferences.highRefreshChart {
+            let enabled = GameFrameGenerationPolicy.permitsHighRefreshChart(maximumRefresh: chartDisplayHz,
+                lowPower: lowPower) &&
+                view.window?.windowScene?.activationState == .foregroundActive && nativeFPS() == 60 &&
+                gameFGMode() == 0 && !hdrEnabled && guestRhythmPlayback() == 1
+            requestNoteUI(enabled ? 1 : 0)
+        }
         renderer?.updateGuestHUD()
         let phase = guestSessionPhase()
         let error = guestExitError()
@@ -641,6 +711,8 @@ final class LabController: UIViewController {
 
     private func closeSession(message: String, saved: Bool) {
         guard Self.sessions.finish(self, cleanup: {
+            requestNoteUI(0)
+            DisplayActivity.keepAwake(false, for: self)
             sessionTimer?.invalidate(); sessionTimer = nil
             input.clear(); virtualPad?.releaseButtons(); controllers = nil
             metalView?.isPaused = true; metalView?.delegate = nil; renderer = nil
@@ -687,10 +759,34 @@ final class LabController: UIViewController {
     }
 
     private func updateDrawable(_ canvas: MTKView, display: GameOutputDisplay) {
-        let requested = outputMode == "desktop" ? GameDisplayPolicy.desktopDrawableSize(pixels: display.desktop)
-            : GameDisplayPolicy.drawableSize(mode: outputMode, bounds: canvas.bounds, scale: display.scale)
+        let requested = GameDisplayPolicy.contentSize(fullHD: sceneMode == .fullHD, metalFX: spatialEnabled)
         let pixels = display.apply(requested, to: canvas)
         limitedOutput = pixels == requested ? nil : pixels
+    }
+
+    private func selectInterpolation(_ mode: Int32) {
+        requestedInterpolation = mode
+        rhythmPlayback = mode == 0 ? 0 : guestRhythmPlayback()
+        let effective = rhythmPlayback == 0 ? mode : 0
+        setGameFG(effective)
+        appliedInterpolation = gameFGMode()
+        if appliedInterpolation != effective { requestedInterpolation = 0 }
+    }
+
+    private func refreshInterpolation() {
+        guard requestedInterpolation != 0 else { return }
+        if gameFGMode() != appliedInterpolation || (requestedInterpolation == 2 && !supportsGame120) {
+            // Respect the renderer's GPU-error fallback and a changed display or power policy.
+            selectInterpolation(0)
+            setNativeFPS(60)
+            applyOutputMode()
+            return
+        }
+        let next = guestRhythmPlayback()
+        guard next != rhythmPlayback else { return }
+        selectInterpolation(requestedInterpolation)
+        NSLog("PJDV frame policy PV=%d rhythmState=%d effectiveFG=%d", requestedInterpolation, rhythmPlayback, appliedInterpolation)
+        applyOutputMode()
     }
 
     private func applyOutputMode() {
@@ -706,34 +802,13 @@ final class LabController: UIViewController {
         }
         setHDRMode(edr ? 1 : 0, currentEDRHeadroom)
         canvas.preferredFramesPerSecond = gameFGMode() == 2 ? 120 : gameFGMode() == 1 ? 60 : Int(nativeFPS())
-        outputMode = GameDisplayPolicy.outputMode(outputMode, phone: isPhone, conservative: DeviceGraphicsProfile.policy.conservative, mac: isMac)
-        let modes = [("720p", "720p"), ("1080p", L("1080p（普通放大）")),
-                     ("1080fx", L("1080p（MetalFX 超分）")), ("1440fx", L("1440p（MetalFX 超分）")),
-                     ("screenfx", L("匹配屏幕（MetalFX 超分）")), ("screen", L(isMac ? "窗口像素 1:1（普通放大）" : "匹配屏幕（普通放大）")),
-                     ("desktop", L("桌面像素 1:1（普通放大）"))].filter { GameDisplayPolicy.outputMode($0.0, phone: isPhone, conservative: DeviceGraphicsProfile.policy.conservative, mac: isMac) == $0.0 }
-        if !modes.contains(where: { $0.0 == outputMode }) { outputMode = "1080p" }
         let display = GameOutputDisplay(for: canvas)
         menuPanel = display.panel
+        chartDisplayHz = display.maximumRefresh
+        chartMenuLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         updateDrawable(canvas, display: display)
-        NSLog("PJDV output mode=%@ panel=%.0fx%.0f bounds=%.1fx%.1f displayScale=%.2f canvasScale=%.2f drawable=%.0fx%.0f", outputMode,
-              display.panel.width, display.panel.height, canvas.bounds.width, canvas.bounds.height, display.scale, canvas.contentScaleFactor,
-              canvas.drawableSize.width, canvas.drawableSize.height)
-        setUpscaleMode(GameDisplayPolicy.usesMetalFX(mode: outputMode) && supportsMetalFX ? 1 : 0)
+        setUpscaleMode(spatialEnabled ? 1 : 0)
         updateOutputLabel()
-        let resolutionActions = modes.map { key, title in
-            var caption = L(title)
-            if ["720p", "1080p", "1080fx", "1440fx"].contains(key) {
-                let requested = GameDisplayPolicy.drawableSize(mode: key, bounds: canvas.bounds, scale: display.scale)
-                let actual = GameDisplayPolicy.fitOutput(requested, within: display.panel)
-                if actual != requested { caption += " → \(Int(actual.width))×\(Int(actual.height))" }
-            }
-            return UIAction(title: caption, attributes: GameDisplayPolicy.usesMetalFX(mode: key) && !supportsMetalFX ? [.disabled] : [], state: key == outputMode ? .on : .off) { [weak self] _ in
-                self?.outputMode = key
-                // Spatial runs after interpolation on real and generated frames.
-                UserDefaults.standard.set(key, forKey: self?.outputPreferenceKey ?? "outputResolution")
-                self?.applyOutputMode()
-            }
-        }
         let shadowActions = [(Int32(0), L("原版阴影")), (Int32(1), L("光追舞台阴影（试验）"))].map { mode, title in
             UIAction(title: L(title), attributes: mode == 1 && !supportsRTStage ? [.disabled] : [], state: rtStageMode() == mode ? .on : .off) { [weak self] _ in
                 setRTStageMode(DeviceGraphicsProfile.policy.allowsRayTracing && mode == 1 ? 1 : 0)
@@ -744,25 +819,37 @@ final class LabController: UIViewController {
         // Selecting an explicitly labelled experiment is the opt-in. Hardware,
         // refresh-rate and power checks remain independent of launch variables.
         func rateAction(_ mode: Int32, _ title: String, available: Bool = true) -> UIAction {
-            let selected = mode == 1 || mode == 2 ? gameFGMode() == mode : gameFGMode() == 0 && nativeFPS() == (mode == 3 ? 30 : mode == 4 ? 120 : 60)
+            let selected = requestedInterpolation == 0 && nativeFPS() == (mode == 3 ? 30 : mode == 4 ? 120 : 60)
             return UIAction(title: L(title), attributes: available ? [] : [.disabled], state: selected ? .on : .off) { [weak self] _ in
                 guard let self, available else { return }
-                if mode == 1 || mode == 2 {
-                    self.hdrEnabled = false; setHDRMode(0, 1); setNativeFPS(60); setGameFG(mode)
-                } else {
-                    setGameFG(0); setNativeFPS(mode == 3 ? 30 : mode == 4 ? 120 : 60)
-                }
+                self.selectInterpolation(0)
+                if mode != 0 { self.graphicsPreferences.highRefreshChart = false; requestNoteUI(0) }
+                self.graphicsPreferences.interpolation = 0
+                setNativeFPS(mode == 3 ? 30 : mode == 4 ? 120 : 60)
                 self.applyOutputMode()
             }
         }
-        let frameMenus = [
-            UIMenu(title: "30 FPS", options: .displayInline, children: [rateAction(3, "原生 30 FPS（实验）")]),
-            UIMenu(title: "60 FPS", options: .displayInline, children: [rateAction(0, "原生 60 FPS"), rateAction(1, "30→60 图像插帧（实验，增加延迟）")]),
-            UIMenu(title: "120 FPS", options: .displayInline, children: [
-                rateAction(4, supportsNative120 ? "原生 120 FPS（实验，时序待验证）" : "原生120：仅指定Mac及120Hz屏幕", available: supportsNative120),
-                rateAction(2, supportsGame120 ? "60→120 图像插帧（实验）" : "120插帧：需family9+、120Hz且非低电量", available: supportsGame120)
-            ])
-        ]
+        let nativeRates = [rateAction(3, "原生 30 FPS（实验）"), rateAction(0, "原生 60 FPS"),
+                           rateAction(4, "原生 120 FPS（实验，时序待验证）", available: supportsNative120)]
+        let experimentalOptions = GameExperimentMenu.options(preferences: graphicsPreferences, supportsFX: supportsMetalFX,
+            supports120: supportsGame120, chartHz: chartDisplayHz, activeInterpolation: requestedInterpolation,
+            onUpscale: { [weak self] in self?.applyOutputMode() },
+            onChart: { [weak self] enabled in
+                guard let self else { return }
+                if enabled {
+                    self.hdrEnabled = false
+                    UserDefaults.standard.set(false, forKey: "gameHDREnabled")
+                    setNativeFPS(60)
+                } else { requestNoteUI(0) }
+                self.applyOutputMode()
+            },
+            onInterpolation: { [weak self] mode in
+                guard let self else { return }
+                if mode != 0 { self.hdrEnabled = false }
+                setNativeFPS(60)
+                self.selectInterpolation(mode)
+                self.applyOutputMode()
+            })
         let debugAction = UIAction(title: L(debugVisible ? "隐藏左上角调试信息" : "显示左上角调试信息"), state: debugVisible ? .on : .off) { [weak self] _ in
             guard let self else { return }; self.debugVisible.toggle(); self.status.isHidden = !self.debugVisible
             UserDefaults.standard.set(self.debugVisible, forKey: "debugInfoVisible"); self.applyOutputMode()
@@ -773,13 +860,22 @@ final class LabController: UIViewController {
         }
         let hdrActions = [(false, L("SDR（原版色调映射）")), (true, L("HDR 高光映射（实验）"))].map { enabled, title in
             UIAction(title: L(title), attributes: enabled && !supportsHDR ? [.disabled] : [], state: (hdrEnabled && supportsHDR) == enabled ? .on : .off) { [weak self] _ in
-                if enabled { setGameFG(0) }
+                if enabled {
+                    self?.selectInterpolation(0); self?.graphicsPreferences.interpolation = 0
+                    self?.graphicsPreferences.highRefreshChart = false; requestNoteUI(0)
+                }
                 self?.hdrEnabled = enabled
                 UserDefaults.standard.set(enabled, forKey: "gameHDREnabled")
                 self?.applyOutputMode()
             }
         }
-        outputToggle.menu = UIMenu(children: [UIMenu(title: L("帧率与插帧（实验）"), children: frameMenus), UIMenu(title: L("输出分辨率"), options: .displayInline, children: resolutionActions), UIMenu(title: L("舞台光照"), options: .displayInline, children: shadowActions), UIMenu(title: L("动态范围"), options: .displayInline, children: hdrActions), UIMenu(title: L("显示信息"), options: .displayInline, children: [debugAction, metricsAction])])
+        outputToggle.menu = UIMenu(children: [
+            UIMenu(title: L("帧率"), children: nativeRates),
+            UIMenu(title: L("实验功能"), children: experimentalOptions),
+            UIMenu(title: L("舞台光照"), options: .displayInline, children: shadowActions),
+            UIMenu(title: L("动态范围"), options: .displayInline, children: hdrActions),
+            UIMenu(title: L("显示信息"), options: .displayInline, children: [debugAction, metricsAction])])
+
         // UIKit's menu takes keyboard focus. Restore game key handling after
         // dismissal so changing graphics settings cannot strand keyboard input.
         // The iPad responder still uses a zero-height inputView.
@@ -794,22 +890,18 @@ final class LabController: UIViewController {
     private func updateOutputLabel() {
         // The OS can cap ProMotion during low power or after a display change.
         // Return to source60/display60 instead of silently running source30.
-        if gameFGMode() == 2 && !supportsGame120 { setGameFG(0); setNativeFPS(60) }
+        if requestedInterpolation == 2 && !supportsGame120 { selectInterpolation(0); setNativeFPS(60) }
         if nativeFPS() == 120 && !supportsNative120 { setNativeFPS(60) }
         let label: String
-        switch outputMode {
-        case "720p": label = "720p"
-        case "desktop": label = L("桌面像素 1:1（普通放大）")
-        case "screen": label = L(isMac ? "窗口像素 1:1（普通放大）" : "屏幕分辨率（放大）")
-        case "1080fx", "1440fx", "screenfx":
-            let name = outputMode == "screenfx" ? L("屏幕") : outputMode == "1440fx" ? "1440p" : "1080p"
+        let target = GameDisplayPolicy.contentSize(fullHD: sceneMode == .fullHD, metalFX: spatialEnabled)
+        let name = "\(Int(target.height))p"
+        if spatialEnabled && sceneMode != .fullHD {
             switch upscaleStatus() {
             case 1: label = "\(name) · MetalFX"
-            case 3, 4: label = "\(name) · 普通放大（超分回退）"
-            default: label = supportsMetalFX ? "\(name) · MetalFX 准备中" : "\(name) · 普通放大（超分不可用）"
+            case 3, 4: label = "\(name) · " + L("普通放大")
+            default: label = "\(name) · " + L("MetalFX 准备中")
             }
-        default: label = L("1080p（普通放大）")
-        }
+        } else { label = name }
         var shadow = ""
         if rtStageMode() == 1 {
             switch rtStageStatus() {
@@ -822,7 +914,13 @@ final class LabController: UIViewController {
             setHDRMode(1, currentEDRHeadroom)
             shadow += hdrStatus() == 1 ? " · HDR" : hdrStatus() == 4 ? L(" · HDR 错误") : L(" · HDR 待3D")
         }
-        let fgLabel = gameFGMode() == 2 ? L(" · 60→120 ProMotion（实验）") : gameFGMode() == 1 ? L(" · 30→60 图像插帧") : ""
+        let fgLabel: String
+        if requestedInterpolation != 0 && rhythmPlayback != 0 {
+            let selection = requestedInterpolation == 2 ? "60→120" : "30→60"
+            fgLabel = LF(rhythmPlayback == 1 ? " · 打歌原生 60 · PV %@" : " · 原生 60（场景未识别） · PV %@", selection)
+        } else {
+            fgLabel = gameFGMode() == 2 ? L(" · 60→120 ProMotion（实验）") : gameFGMode() == 1 ? L(" · 30→60 图像插帧") : ""
+        }
         let actual = limitedOutput.map { " → \(Int($0.width))×\(Int($0.height))" } ?? ""
         let title = L("输出：") + label + actual + shadow + fgLabel
         if outputToggle.title(for: .normal) != title {
@@ -912,26 +1010,80 @@ final class LabRenderer: NSObject, MTKViewDelegate {
 // The game chooses its original render profile during guest initialization.
 // Offer the choice only while idle; never reconfigure targets mid-song.
 private enum GameRenderProfile {
+    @MainActor static var supportsCharacterStyle: Bool {
+        #if targetEnvironment(macCatalyst)
+        return true
+        #else
+        return UIDevice.current.userInterfaceIdiom == .pad
+        #endif
+    }
+    @MainActor static var characterStyle: CharacterMaterialStyle {
+        supportsCharacterStyle ? CharacterMaterialStyle.selected() : .original
+    }
     private static var preferenceKey: String { DeviceGraphicsProfile.policy.conservative ? "entryHighRenderQuality" : "highRenderQuality" }
     // Snapshot the process launch override before writing this session's mode.
     private static let initialDocked = ProcessInfo.processInfo.environment["PJDV_GAME_DOCKED"] == "1"
     static let internalResolution: InternalSceneResolution = {
-        #if targetEnvironment(simulator) || targetEnvironment(macCatalyst)
-        // Capture the harness override once, before any session writes to the environment.
-        return InternalSceneResolution(defaults: .standard, testEnvironment: ProcessInfo.processInfo.environment)
+        let family = DeviceGraphicsProfile.policy.family
+        #if targetEnvironment(macCatalyst)
+        let highPerformance = GameDisplayPolicy.allowsHighInternalResolution(mac: true, soc: HostHardware.soc,
+                                                                            gpuCores: HostHardware.mac["gpuCores"]?.intValue)
+        return InternalSceneResolution(defaults: .standard, mac: true, highPerformanceMac: highPerformance, gpuFamily: family,
+                                       testEnvironment: ProcessInfo.processInfo.environment)
+        #elseif targetEnvironment(simulator)
+        return InternalSceneResolution(defaults: .standard, gpuFamily: family, testEnvironment: ProcessInfo.processInfo.environment)
         #else
-        return InternalSceneResolution(defaults: .standard)
+        return InternalSceneResolution(defaults: .standard, gpuFamily: family)
         #endif
     }()
     static var choice: GameRenderQuality { .selection(defaults: .standard, key: preferenceKey) }
     static func select(_ choice: GameRenderQuality) { choice.store(in: .standard, key: preferenceKey) }
 
-    static func prepareSession() -> (enhanceSongs: Bool, unlockPVRate: Bool, internal1080: Bool) {
+    @MainActor static func maximum(for view: UIView) -> InternalSceneResolution.Mode {
+        internalResolution.maximum(panel: GameOutputDisplay(for: view).panel)
+    }
+
+    @MainActor static func prepareSession(for view: UIView) -> (enhanceSongs: Bool, unlockPVRate: Bool, internal1080: Bool, sceneMode: InternalSceneResolution.Mode) {
         let selected = choice
-        let internal1080 = internalResolution.enabled
-        setenv(InternalSceneResolution.environmentKey, internal1080 ? "1" : "0", 1)
+        let mode = internalResolution.effective(upTo: maximum(for: view))
+        let internal1080 = mode != .original
+        setenv(InternalSceneResolution.environmentKey, String(mode.rawValue), 1)
         setenv("PJDV_GAME_DOCKED", selected.usesHighGameProfile(initialDocked: initialDocked) ? "1" : "0", 1)
-        return (selected.improvesSongRendering(family: DeviceGraphicsProfile.policy.family), selected == .high, internal1080)
+        return (mode != .original && selected.improvesSongRendering(family: DeviceGraphicsProfile.policy.family), selected == .high, internal1080, mode)
+    }
+}
+
+@MainActor
+private enum GameExperimentMenu {
+    static func options(preferences: GameGraphicsPreferences, supportsFX: Bool, supports120: Bool, chartHz: Int,
+                        activeInterpolation: Int32, onUpscale: @escaping () -> Void,
+                        onChart: @escaping (Bool) -> Void,
+                        onInterpolation: @escaping (Int32) -> Void) -> [UIMenuElement] {
+        let spatial = UIAction(title: L("MetalFX 空间超分"), identifier: UIAction.Identifier("graphics.spatial"),
+                               attributes: supportsFX ? [] : .disabled, state: supportsFX && preferences.metalFX ? .on : .off) { _ in
+            preferences.metalFX.toggle()
+            onUpscale()
+        }
+        let modes: [(Int32, String)] = [(0, "关闭插帧"), (1, "PV 30→60 插帧 · 打歌原生 60（实验）"),
+                                       (2, "PV 60→120 插帧 · 打歌原生 60（实验）")]
+        let rates = modes.map { mode, title in
+            UIAction(title: L(title), identifier: UIAction.Identifier("graphics.interpolation.\(mode)"),
+                     attributes: mode == 2 && !supports120 ? .disabled : [], state: mode == activeInterpolation ? .on : .off) { _ in
+                preferences.interpolation = mode
+                onInterpolation(mode)
+            }
+        }
+        var items: [UIMenuElement] = [spatial, UIMenu(title: L("帧插值"), children: rates)]
+        if hasNoteUIBackend() != 0 && chartHz >= 120 {
+            let permitted = GameFrameGenerationPolicy.permitsHighRefreshChart(maximumRefresh: chartHz,
+                lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+            items.append(UIAction(title: L("音符与界面 120 Hz（实验）"), identifier: .init("graphics.chart120"),
+                attributes: permitted ? [] : .disabled, state: preferences.highRefreshChart ? .on : .off) { _ in
+                preferences.highRefreshChart.toggle()
+                onChart(preferences.highRefreshChart)
+            })
+        }
+        return items
     }
 }
 
@@ -939,6 +1091,7 @@ private enum GameRenderProfile {
 final class HostLaunchController: UIViewController {
     private let message: String
     private let quality = UIButton(type: .system)
+    private let experiments = UIButton(type: .system)
     private let resourceStatus = UILabel()
     private let start = UIButton(type: .system)
     private let language = UIButton(type: .system)
@@ -976,21 +1129,9 @@ final class HostLaunchController: UIViewController {
         mods.titleLabel?.font = .systemFont(ofSize:20,weight:.medium)
         mods.accessibilityIdentifier="launcher.mods"
         mods.addTarget(self,action:#selector(manageMods),for:.touchUpInside)
-        let experiments = UIButton(type: .system);experiments.setTitle(L(DeviceGraphicsProfile.policy.conservative ? "实验功能" : "实验功能：HDR／帧生成显示链测试"), for: .normal)
         experiments.accessibilityIdentifier = "launcher.graphicsExperiments"
         experiments.showsMenuAsPrimaryAction = true
-        #if targetEnvironment(simulator)
-        let fg60Title = L("30→60 模拟器插帧实验")
-        #else
-        let fg60Title = L("30→60 MetalFX 测试场景")
-        #endif
-        experiments.menu = UIMenu(children: [(GraphicsExperimentMode.hdr, L("HDR / EDR 测试图")), (.fg60, fg60Title), (.fg120, L("60→120 MetalFX 测试场景"))].filter { item in
-            if item.0 == .hdr { return DeviceGraphicsProfile.policy.allowsHDR }
-            if item.0 == .fg120 { return DeviceGraphicsProfile.policy.allows120(phone: UIDevice.current.userInterfaceIdiom == .phone) }
-            return true
-        }.map { mode, name in
-            UIAction(title: L(name)) { [weak self] _ in self?.showExperiment(mode) }
-        })
+        updateExperimentMenu()
         language.accessibilityIdentifier = "launcher.language"; language.showsMenuAsPrimaryAction = true
         updateLanguageMenu()
         gameTextFont.accessibilityIdentifier = "launcher.gameTextFont"
@@ -1027,7 +1168,7 @@ final class HostLaunchController: UIViewController {
 
     }
     override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated);refreshResources(); checkUpdates()
+        super.viewDidAppear(animated);updateQualityMenu();updateExperimentMenu();refreshResources(); checkUpdates()
         inboxTimer?.invalidate()
         let timer=Timer(timeInterval:2,repeats:true){[weak self] _ in self?.checkImportInbox()}
         inboxTimer=timer;RunLoop.main.add(timer,forMode:.common);checkImportInbox()
@@ -1174,6 +1315,43 @@ final class HostLaunchController: UIViewController {
         panel.onClose = { [weak self] in self?.refreshResources() }
         present(panel, animated: true)
     }
+    private func updateExperimentMenu() {
+        let preferences = GameGraphicsPreferences(defaults: .standard, conservative: DeviceGraphicsProfile.policy.conservative)
+        let canScale = MTLCreateSystemDefaultDevice().map { metalFXSupported(Unmanaged.passUnretained($0 as AnyObject).toOpaque()) != 0 } ?? false
+        #if targetEnvironment(simulator)
+        let canInterpolate120 = false
+        #else
+        let screen = view.window?.windowScene?.screen ?? UIScreen.main
+        let canInterpolate120 = GameFrameGenerationPolicy.permits120(hardware: DeviceGraphicsProfile.policy,
+            phone: UIDevice.current.userInterfaceIdiom == .phone, maximumRefresh: HostHardware.maximumRefresh(fallback: screen.maximumFramesPerSecond),
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        #endif
+        let options = GameExperimentMenu.options(preferences: preferences, supportsFX: canScale, supports120: canInterpolate120, chartHz: GameOutputDisplay(for: view).maximumRefresh,
+            activeInterpolation: preferences.interpolation == 2 && !canInterpolate120 ? 0 : preferences.interpolation,
+            onUpscale: { [weak self] in self?.updateExperimentMenu() },
+            onChart: { [weak self] enabled in
+                if enabled { UserDefaults.standard.set(false, forKey: "gameHDREnabled") }
+                self?.updateExperimentMenu()
+            },
+            onInterpolation: { [weak self] mode in
+                if mode != 0 { UserDefaults.standard.set(false, forKey: "gameHDREnabled") }
+                self?.updateExperimentMenu()
+            })
+        #if targetEnvironment(simulator)
+        let fg60Title = L("30→60 模拟器插帧实验")
+        #else
+        let fg60Title = L("30→60 MetalFX 测试场景")
+        #endif
+        let tests = [(GraphicsExperimentMode.hdr, L("HDR / EDR 测试图")), (.fg60, fg60Title), (.fg120, L("60→120 MetalFX 测试场景"))].filter { item in
+            if item.0 == .hdr { return DeviceGraphicsProfile.policy.allowsHDR }
+            if item.0 == .fg120 { return DeviceGraphicsProfile.policy.allows120(phone: UIDevice.current.userInterfaceIdiom == .phone) }
+            return true
+        }.map { mode, name in
+            UIAction(title: L(name)) { [weak self] _ in self?.showExperiment(mode) }
+        }
+        experiments.menu = UIMenu(children: options + [UIMenu(title: L("显示链测试"), children: tests)])
+    }
+
     private func updateQualityMenu() {
         func title(_ choice: GameRenderQuality) -> String {
             switch choice {
@@ -1191,17 +1369,36 @@ final class HostLaunchController: UIViewController {
             }
         }
         let resolution = GameRenderProfile.internalResolution
-        let internal1080 = UIAction(title: SessionText.internal1080,
-                                    identifier: UIAction.Identifier("launcher.internal1080p"),
-                                    attributes: resolution.testOverride == nil ? [] : .disabled,
-                                    state: resolution.enabled ? .on : .off) { [weak self] _ in
-            resolution.select(!resolution.enabled)
-            self?.updateQualityMenu()
+        let limit = GameRenderProfile.maximum(for: view)
+        let selectedMode = resolution.effective(upTo: limit)
+        let internalModes = InternalSceneResolution.Mode.allCases.filter { $0 <= limit }.map { mode -> UIAction in
+            let label: String
+            switch mode {
+            case .original: label = SessionText.originalSceneResolution
+            case .hd: label = SessionText.internal720
+            case .fullHD: label = SessionText.internal1080
+            }
+            return UIAction(title: label, identifier: UIAction.Identifier("launcher.internal\(mode.rawValue)p"),
+                            attributes: resolution.testOverride == nil ? [] : .disabled,
+                            state: selectedMode == mode ? .on : .off) { [weak self] _ in
+                resolution.select(mode)
+                self?.updateQualityMenu()
+            }
         }
-        quality.menu = UIMenu(children: [
-            UIMenu(options: .displayInline, children: presets),
-            UIMenu(options: .displayInline, children: [internal1080])
-        ])
+        var sections = [UIMenu(options: .displayInline, children: presets),
+                        UIMenu(options: .displayInline, children: internalModes)]
+        if GameRenderProfile.supportsCharacterStyle {
+            let styles = CharacterMaterialStyle.allCases.map { style in
+                let title = L(style == .pc ? "PC 风格人物材质（实验）" : "原版人物画风")
+                return UIAction(title: title, identifier: UIAction.Identifier("launcher.characterMaterial." + style.rawValue),
+                                state: GameRenderProfile.characterStyle == style ? .on : .off) { [weak self] _ in
+                    style.select()
+                    self?.updateQualityMenu()
+                }
+            }
+            sections.append(UIMenu(title: L("人物材质"), options: .displayInline, children: styles))
+        }
+        quality.menu = UIMenu(children: sections)
     }
     @objc private func startGame() {
         guard let window = view.window else { return }
@@ -1243,6 +1440,8 @@ private enum SessionText {
     static var autoQuality: String { pick("自动（按设备）", "自動（依裝置）", "Auto (by device)", "自動（端末に合わせる）", "자동 (기기별)") }
     static var standardQuality: String { pick("标准", "標準", "Standard", "標準", "표준") }
     static var highQuality: String { pick("高画质（试验）", "高畫質（試驗）", "High (Experimental)", "高画質（試験）", "고화질 (실험)") }
+    static var originalSceneResolution: String { pick("原始内部分辨率", "原始內部解析度", "Original internal resolution", "ゲーム本来の内部解像度", "원본 내부 해상도") }
+    static var internal720: String { pick("内部 720p 渲染", "內部 720p 算繪", "Internal 720p Rendering", "内部解像度 720p", "내부 720p 렌더링") }
     static var internal1080: String { pick("内部 1080p 渲染（实验）", "內部 1080p 算繪（實驗）", "Internal 1080p Rendering (Experimental)", "内部解像度 1080p（試験）", "내부 1080p 렌더링 (실험)") }
     static var start: String { pick("启动游戏", "啟動遊戲", "Start Game", "ゲームを開始", "게임 시작") }
     static var otherWindow: String { pick("游戏已在另一个窗口启动", "遊戲已在另一個視窗啟動", "The game is open in another window.", "ゲームは別のウインドウで起動しています", "게임이 다른 창에서 실행 중입니다") }

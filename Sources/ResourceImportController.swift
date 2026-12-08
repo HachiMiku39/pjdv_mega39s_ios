@@ -412,7 +412,7 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
         let destination=self.destination
         actions.forEach{$0.isEnabled=false};cancel.isHidden=false;cancel.isEnabled=true;isModalInPresentation=true;bar.progress=0;bar.isHidden=true;activity.startAnimating()
         setStatus(L("检查 XCI、密钥与更新映射…"), reveal: true)
-        UIApplication.shared.isIdleTimerDisabled=true
+        DisplayActivity.keepAwake(true, for: progress)
         backgroundTask=UIApplication.shared.beginBackgroundTask(withName:"PJDV resource import"){progress.cancel()}
         DispatchQueue.global(qos:.userInitiated).async {[weak self] in
             var coordinationError:NSError?,result:Result<Void,Error>?
@@ -435,12 +435,12 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
             withExtendedLifetime(destination){}
             let final=result ?? .failure(coordinationError ?? ImportFailure.invalid(L("无法协调读取 XCI")) as NSError)
             DispatchQueue.main.async {[weak self] in
+                DisplayActivity.keepAwake(false, for: progress)
                 guard let self else{return}
                 self.transferTimer?.invalidate();self.transferTimer=nil;self.refreshTransfer(final:true)
                 switch final {case .success:self.recordImportMemory(event:"success",force:true);case .failure:self.recordImportMemory(event:"failure",force:true)}
                 try?self.memoryLog?.close();self.memoryLog=nil
                 self.operation=nil;self.source=nil;self.destination=nil;self.actions.forEach{$0.isEnabled=true};self.cancel.isHidden=true;self.isModalInPresentation=false;self.activity.stopAnimating()
-                UIApplication.shared.isIdleTimerDisabled=false
                 if self.backgroundTask != .invalid {UIApplication.shared.endBackgroundTask(self.backgroundTask);self.backgroundTask = .invalid}
                 switch final {case .success:if let signature=self.inboxSignature {AppImportInbox.markCompleted(signature)};self.bar.isHidden=false;self.bar.progress=1;self.setStatus(L("导入完成，包内曲库、DLC 与语言已识别。可以启动游戏测试。"), reveal: true);self.onClose?();case .failure(let error):self.show(error)}
             }

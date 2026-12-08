@@ -8,11 +8,11 @@ typedef struct {
     NVNcopyRegion region;
 } PJDVCopySurface;
 
-static NVNcopyRegion pjdv_physical_region(NVNcopyRegion r, int promoted) {
-    int x = (int)pjdv_raster_edge(r.xoffset, promoted);
-    int y = (int)pjdv_raster_edge(r.yoffset, promoted);
-    r.width = (int)pjdv_raster_edge((long)r.xoffset+r.width, promoted)-x;
-    r.height = (int)pjdv_raster_edge((long)r.yoffset+r.height, promoted)-y;
+static NVNcopyRegion pjdv_physical_region(NVNcopyRegion r, double scale) {
+    int x = (int)lround(r.xoffset * scale);
+    int y = (int)lround(r.yoffset * scale);
+    r.width = (int)lround(((long)r.xoffset+r.width)*scale)-x;
+    r.height = (int)lround(((long)r.yoffset+r.height)*scale)-y;
     r.xoffset=x;
     r.yoffset=y;
     return r;

@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import "PJDVWindowGeometry.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <IOKit/IOKitLib.h>
 #import <IOKit/graphics/IOGraphicsTypes.h>
@@ -9,6 +10,8 @@
 + (NSDictionary *)displaySnapshot;
 + (NSDictionary *)displaySnapshotForSystemFrame:(CGRect)frame;
 + (void)configureLaunchWindow;
++ (NSString *)windowSizePreset;
++ (void)selectWindowSizePreset:(NSString *)preset;
 @end
 @protocol PJDVMacTermination
 + (void)terminateApplication;
@@ -20,17 +23,6 @@
 @interface PJDVMacLifecycle : NSObject <PJDVMacTermination, PJDVMacFileSelection, PJDVMacHardware, PJDVMacDisplay>
 + (void)terminateApplication;
 @end
-
-static NSRect PJDVLaunchFrame(NSRect visible, NSSize chrome, NSSize contentPoints) {
-    if (contentPoints.width <= 0 || contentPoints.height <= 0) return NSZeroRect;
-    CGFloat fit = MIN(1.0, MIN((NSWidth(visible) - chrome.width) / contentPoints.width,
-                               (NSHeight(visible) - chrome.height) / contentPoints.height));
-    if (fit <= 0) return NSZeroRect;
-    NSSize size = NSMakeSize(contentPoints.width * fit + chrome.width,
-                             contentPoints.height * fit + chrome.height);
-    return NSMakeRect(round(NSMidX(visible) - size.width / 2),
-                      round(NSMidY(visible) - size.height / 2), size.width, size.height);
-}
 
 static BOOL PJDVIsDocumentWindow(NSWindow *window) {
     return window && window.screen && ![window isKindOfClass:NSPanel.class] &&
@@ -47,7 +39,8 @@ static NSSize PJDVUnknownDisplayLimit(NSSize desktop) {
     return desktop.width > 0 && desktop.height > 0 ? PJDVCommonLimit(conservative, desktop) : conservative;
 }
 
-static NSSize PJDVPanelLimit(CGDirectDisplayID display, NSSize logicalSize) {
+static NSSize PJDVPanelLimit(CGDirectDisplayID display, NSSize logicalSize, BOOL *hasNative) {
+    if (hasNative) *hasNative = NO;
     // Other Retina modes can render *above* the physical panel (supersampling).
     // Only modes identified as native by the display driver describe the panel.
     NSDictionary *options = @{(__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES};
@@ -71,7 +64,7 @@ static NSSize PJDVPanelLimit(CGDirectDisplayID display, NSSize logicalSize) {
         }
         smallestMode = smallestMode.width > 0 ? PJDVCommonLimit(smallestMode, size) : size;
     }
-    if (limit.width > 0) return limit;
+    if (limit.width > 0) { if (hasNative) *hasNative = YES; return limit; }
     if (smallestMode.width > 0) return PJDVCommonLimit(smallestMode, PJDVUnknownDisplayLimit(logicalSize));
     return NSMakeSize(1, 1);
 }
@@ -83,7 +76,7 @@ static CGDirectDisplayID PJDVMirrorPrimary(CGDirectDisplayID display) {
 
 static NSSize PJDVDisplayPixelLimit(CGDirectDisplayID display, NSSize desktop) {
     if (!display) return NSMakeSize(1, 1);
-    NSSize limit = PJDVPanelLimit(display, desktop);
+    NSSize limit = PJDVPanelLimit(display, desktop, NULL);
     if (!CGDisplayIsInMirrorSet(display) && !CGDisplayIsInHWMirrorSet(display)) return limit;
     // Mirrored followers may be online yet inactive and absent from NSScreen.screens.
     uint32_t count = 0, actual = 0;
@@ -99,7 +92,7 @@ static NSSize PJDVDisplayPixelLimit(CGDirectDisplayID display, NSSize desktop) {
             if (online[i] == display || PJDVMirrorPrimary(online[i]) != primary) continue;
             NSSize logical = CGDisplayBounds(online[i]).size;
             if (logical.width <= 0 || logical.height <= 0) logical = desktop;
-            limit = PJDVCommonLimit(limit, PJDVPanelLimit(online[i], logical));
+            limit = PJDVCommonLimit(limit, PJDVPanelLimit(online[i], logical, NULL));
             foundPeer = YES;
         }
     }
@@ -131,45 +124,90 @@ static BOOL PJDVWindowMatchesSystemFrame(NSWindow *window, CGRect systemFrame) {
            fabs(NSWidth(f) - CGRectGetWidth(systemFrame)) < 1 && fabs(NSHeight(f) - CGRectGetHeight(systemFrame)) < 1;
 }
 
+// The host preference is independent of the game's render and output settings.
+static NSInteger PJDVWindowHeight(NSString *preset) {
+    if ([preset isEqualToString:@"screen"]) return 0;
+    if ([preset isEqualToString:@"720p"]) return 720;
+    if ([preset isEqualToString:@"1440p"]) return 1440;
+    if ([preset isEqualToString:@"2160p"]) return 2160;
+    return 1080;
+}
+
+static void PJDVSizeDocumentWindow(NSWindow *window, BOOL centerOnScreen) {
+    if (!PJDVIsDocumentWindow(window) || window.inLiveResize ||
+        (window.styleMask & NSWindowStyleMaskFullScreen)) return;
+    NSScreen *screen = window.screen;
+    NSRect available = screen.visibleFrame, previous = window.frame;
+    NSRect layout = window.contentLayoutRect;
+    NSSize chrome = NSMakeSize(NSWidth(previous) - NSWidth(layout), NSHeight(previous) - NSHeight(layout));
+    CGDirectDisplayID display = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+    BOOL native = NO;
+    NSSize panel = PJDVPanelLimit(display, screen.frame.size, &native);
+    // A display that does not advertise its native panel size can still be
+    // sized consistently in its current backing pixels (e.g. virtual monitors).
+    if (!native) panel = [screen convertRectToBacking:screen.frame].size;
+    NSRect anchor = centerOnScreen ? available : previous;
+    NSRect frame = PJDVWindowFrame(available, screen.frame.size, panel, chrome,
+                                  PJDVWindowHeight([PJDVMacLifecycle windowSizePreset]),
+                                  NSMakePoint(NSMidX(anchor), NSMidY(anchor)));
+    if (!NSIsEmptyRect(frame) && !NSEqualRects(frame, previous)) [window setFrame:frame display:YES];
+}
+
 @implementation PJDVMacLifecycle
++ (NSString *)windowSizePreset {
+    NSString *preset = [NSUserDefaults.standardUserDefaults stringForKey:@"macWindowPhysicalSize"];
+    return [@[@"720p", @"1080p", @"1440p", @"screen", @"2160p"] containsObject:preset ?: @""] ? preset : @"1080p";
+}
++ (void)selectWindowSizePreset:(NSString *)preset {
+    NSAssert(NSThread.isMainThread, @"Window sizing must run on the main thread");
+    if (![@[@"720p", @"1080p", @"1440p", @"screen", @"2160p"] containsObject:preset]) return;
+    [NSUserDefaults.standardUserDefaults setObject:preset forKey:@"macWindowPhysicalSize"];
+    NSWindow *window = NSApp.keyWindow;
+    if (!PJDVIsDocumentWindow(window)) window = NSApp.mainWindow;
+    if (!PJDVIsDocumentWindow(window)) {
+        for (NSWindow *candidate in NSApp.orderedWindows) {
+            if (PJDVIsDocumentWindow(candidate)) { window = candidate; break; }
+        }
+    }
+    PJDVSizeDocumentWindow(window, NO);
+    [NSNotificationCenter.defaultCenter postNotificationName:@"PJDVWindowSizePresetDidChange" object:nil];
+}
 + (void)configureLaunchWindow {
     NSAssert(NSThread.isMainThread, @"Window sizing must run on the main thread");
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-        __block id mainObserver = nil;
-        __block id restoreObserver = nil;
+        NSHashTable<NSWindow *> *sized = [NSHashTable weakObjectsHashTable];
+        NSHashTable<NSWindow *> *pending = [NSHashTable weakObjectsHashTable];
         __block BOOL restored = NO;
-        void (^apply)(NSWindow *) = ^(NSWindow *preferred) {
-            if (!restored || !mainObserver) return;
-            NSWindow *window = preferred;
-            if (!PJDVIsDocumentWindow(window)) {
-                for (NSWindow *candidate in NSApp.orderedWindows) {
-                    if (PJDVIsDocumentWindow(candidate)) { window = candidate; break; }
-                }
-            }
-            if (!PJDVIsDocumentWindow(window)) return;
-            [center removeObserver:mainObserver];
-            mainObserver = nil;
-            if (window.styleMask & NSWindowStyleMaskFullScreen) return;
-            NSRect layout = window.contentLayoutRect;
-            NSSize chrome = NSMakeSize(NSWidth(window.frame) - NSWidth(layout), NSHeight(window.frame) - NSHeight(layout));
-            // AppKit window frames are in points. Convert using this window's
-            // backing space so a 2x screen gets a 960 x 540 point content area.
-            NSSize contentPoints = [window convertRectFromBacking:NSMakeRect(0, 0, 1920, 1080)].size;
-            NSRect frame = PJDVLaunchFrame(window.screen.visibleFrame, chrome, contentPoints);
-            if (!NSIsEmptyRect(frame)) [window setFrame:frame display:YES];
+        void (^onMain)(NSWindow *) = ^(NSWindow *window) {
+            if (!restored || !PJDVIsDocumentWindow(window) || [sized containsObject:window]) return;
+            [sized addObject:window];
+            PJDVSizeDocumentWindow(window, YES);
         };
-        // Launch Services may restore the old frame after the UIKit scene has
-        // appeared. Wait for AppKit's completion before sizing the first window.
-        mainObserver = [center addObserverForName:NSWindowDidBecomeMainNotification object:nil
-                                           queue:nil usingBlock:^(NSNotification *note) { apply(note.object); }];
-        restoreObserver = [center addObserverForName:NSApplicationDidFinishRestoringWindowsNotification object:nil
-                                              queue:nil usingBlock:^(NSNotification *note) {
-            [center removeObserver:restoreObserver];
-            restoreObserver = nil;
+        [center addObserverForName:NSWindowDidBecomeMainNotification object:nil queue:nil
+                        usingBlock:^(NSNotification *note) { onMain(note.object); }];
+        [center addObserverForName:NSApplicationDidFinishRestoringWindowsNotification object:nil queue:nil
+                        usingBlock:^(NSNotification *note) {
             restored = YES;
-            dispatch_async(dispatch_get_main_queue(), ^{ apply(NSApp.mainWindow); });
+            dispatch_async(dispatch_get_main_queue(), ^{ for (NSWindow *w in NSApp.orderedWindows) onMain(w); });
+        }];
+        // Coalesce notifications for the same move. Do not resize sheets or
+        // replace an ordinary drag-resize with the saved preset.
+        void (^reflow)(NSWindow *) = ^(NSWindow *window) {
+            if (![sized containsObject:window] || [pending containsObject:window]) return;
+            [pending addObject:window];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!window.inLiveResize) { [pending removeObject:window]; PJDVSizeDocumentWindow(window, NO); }
+            });
+        };
+        for (NSNotificationName name in @[NSWindowDidChangeScreenNotification, NSWindowDidChangeBackingPropertiesNotification, NSWindowDidExitFullScreenNotification])
+            [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) { reflow(n.object); }];
+        [center addObserverForName:NSWindowDidEndLiveResizeNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+            if ([pending containsObject:n.object]) { [pending removeObject:n.object]; PJDVSizeDocumentWindow(n.object, NO); }
+        }];
+        [center addObserverForName:NSApplicationDidChangeScreenParametersNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+            for (NSWindow *w in NSApp.windows) reflow(w);
         }];
     });
 }
@@ -214,7 +252,9 @@ static BOOL PJDVWindowMatchesSystemFrame(NSWindow *window, CGRect systemFrame) {
     if (!hasFrame && !screens.count) [screens addObjectsFromArray:NSScreen.screens];
     if (!screens.count) return @{};
     NSSize desktop = NSZeroSize, panel = NSZeroSize;
+    NSInteger refresh = NSIntegerMax;
     for (NSScreen *screen in screens) {
+        if (@available(macOS 12.0, *)) refresh = MIN(refresh, screen.maximumFramesPerSecond);
         NSNumber *displayID = screen.deviceDescription[@"NSScreenNumber"] ?: @0;
         NSValue *limit = displayLimits[displayID];
         if (!limit) {
@@ -231,7 +271,8 @@ static BOOL PJDVWindowMatchesSystemFrame(NSWindow *window, CGRect systemFrame) {
     } else if (hasFrame && screens.count == 1) {
         content.width = NSWidth([screens.firstObject convertRectToBacking:frame]);
     }
-    return @{@"desktopWidth":@(desktop.width), @"desktopHeight":@(desktop.height),
+    return @{@"maximumRefresh":@(refresh == NSIntegerMax ? 0 : refresh),
+             @"desktopWidth":@(desktop.width), @"desktopHeight":@(desktop.height),
              @"physicalWidth":@(panel.width), @"physicalHeight":@(panel.height),
              @"contentWidth":@(content.width), @"contentHeight":@(content.height)};
 }

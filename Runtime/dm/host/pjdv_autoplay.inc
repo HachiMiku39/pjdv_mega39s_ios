@@ -3,6 +3,12 @@
 // On: the original group/effect/score pipeline consumes diagnostic COOL hits.
 // The host MUST select a disposable save before enabling this session flag.
 #include "pjdv_autoplay.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if !TARGET_OS_SIMULATOR
+#include "../gfx/nvn/chart120/record_notes.inc"
+#endif
+#endif
 #include <stdatomic.h>
 static _Atomic int autoplay_enabled;
 static _Atomic uint64_t autoplay_cool_count;
@@ -15,6 +21,9 @@ static uint64_t pjdv_autoplay_judge(uint64_t *r, uint64_t caller) {
     module_t *m = NULL;
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) m = &g_mod[i];
     if (!m || caller != 0x1af6a4) die("M39 autoplay gate at unexpected caller");
+    #if defined(__APPLE__) && !TARGET_OS_SIMULATOR
+    pjdv_sample_rhythm_notes(m,(const uint8_t *)r[0]);
+    #endif
     typedef int (*judge_fn)(void *, void *, uint16_t, uint16_t);
     if (!atomic_load(&autoplay_enabled))
         return (uint32_t)((judge_fn)(m->base + 0x1b11f0))((void *)r[0], (void *)r[1], r[2], r[3]);

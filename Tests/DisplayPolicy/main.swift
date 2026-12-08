@@ -2,6 +2,20 @@ import Foundation
 import CoreGraphics
 
 func check(_ yes: Bool, _ message: String) { precondition(yes, message) }
+let macRenderTiers: [(String, Int?, Bool)] = [
+    ("Apple M3 Max", nil, true), ("Apple M4 Max", 32, true),
+    ("Apple M1 Ultra", 48, false), ("Apple M1 Ultra", 64, true),
+    ("Apple M2 Max", 30, false), ("Apple M2 Max", 38, true),
+    ("Apple M2 Ultra", nil, true), ("Apple M5 Pro", 16, false),
+    ("Apple M5 Pro", 20, true), ("Apple M5 Pro", nil, false),
+    ("Apple M4 Pro", 20, false), ("Apple M5", 10, false), ("unknown", nil, false)
+]
+for (soc, cores, expected) in macRenderTiers {
+    check(GameDisplayPolicy.allowsHighInternalResolution(mac: true, soc: soc, gpuCores: cores) == expected,
+          "Incorrect 3D resolution tier for \(soc), cores \(String(describing: cores))")
+    check(!GameDisplayPolicy.allowsHighInternalResolution(mac: false, soc: soc, gpuCores: cores),
+          "Mobile host incorrectly qualified for Mac internal resolution")
+}
 for size in [CGSize(width: 1376, height: 1032), CGSize(width: 968, height: 440), CGSize(width: 1024, height: 768)] {
     let bounds = CGRect(origin: .zero, size: size), rect = GameDisplayPolicy.fittedRect(in: CGRect(origin: .zero, size: size))
     check(abs(rect.width / rect.height - 16.0 / 9.0) < 0.00001, "Aspect distortion")
@@ -12,18 +26,6 @@ check(GameDisplayPolicy.showVirtualPad(enabled: true, controllerCount: 0), "Pad 
 check(!GameDisplayPolicy.showVirtualPad(enabled: false, controllerCount: 0), "User disabled pad")
 check(!GameDisplayPolicy.showVirtualPad(enabled: true, controllerCount: 1), "Connected controller must hide pad")
 check(!GameDisplayPolicy.showVirtualPad(enabled: false, controllerCount: 2), "Controller and preference override")
-for density: CGFloat in [1, 2, 3] {
-    for size in [CGSize(width: 1194, height: 834), CGSize(width: 752, height: 451)] {
-        let fitted = GameDisplayPolicy.fittedRect(in: CGRect(origin: .zero, size: size))
-        let pixels = GameDisplayPolicy.drawableSize(mode: "screenfx", bounds: fitted, scale: density)
-        check(abs(pixels.width - fitted.width * density) <= 0.5 && abs(pixels.height - fitted.height * density) <= 0.5,
-              "Display-size FX must track backing pixels after resize")
-        check(pixels == GameDisplayPolicy.drawableSize(mode: "screen", bounds: fitted, scale: density),
-              "FX and bilinear comparison must use the same output dimensions")
-    }
-}
-check(GameDisplayPolicy.drawableSize(mode: "1440fx", bounds: .zero, scale: 2) == CGSize(width: 2560, height: 1440), "1440 output")
-check(GameDisplayPolicy.drawableSize(mode: "screenfx", bounds: .zero, scale: 2) == CGSize(width: 1920, height: 1080), "Initial zero-size view")
 let frames = PresentedFrames()
 for i in 0...60 { frames.record(10 + Double(i) / 60) }
 check(abs(frames.fps(at: 11) - 60) < 0.001, "Presented frame cadence incorrect")
@@ -37,12 +39,32 @@ _ = monitor.sample(at: 100)
 check(monitor.sample(at: 101).cpuPercent != nil, "CPU delta unavailable")
 print("Display/input policy and presentation-FPS tests: PASS")
 
-// Regression: old iPad defaults must never bypass the iPhone output cap.
-for requested in ["720p", "1080p", "1080fx", "1440fx", "screen", "screenfx"] {
-    let mode = GameDisplayPolicy.outputMode(requested, phone: true)
-    let size = GameDisplayPolicy.drawableSize(mode: mode, bounds: CGRect(x: 0, y: 0, width: 1400, height: 1000), scale: 3)
-    check(size.width <= 1920 && size.height <= 1080, "Phone inherited an output above 1080p")
-    check(GameDisplayPolicy.outputMode(requested, phone: false) == requested, "Tablet settings changed")
+let domain = "com.pjdv.test.graphics." + UUID().uuidString
+let preferences = UserDefaults(suiteName: domain)!
+defer { preferences.removePersistentDomain(forName: domain) }
+for low in [false, true] {
+    preferences.removePersistentDomain(forName: domain)
+    let options = GameGraphicsPreferences(defaults: preferences, conservative: low)
+    check(!options.metalFX && options.interpolation == 0, "New installs must opt into experiments")
+    check(!options.highRefreshChart, "New installs enabled the experimental chart renderer")
+    options.highRefreshChart = true
+    check(GameGraphicsPreferences(defaults: preferences, conservative: low).highRefreshChart, "Lost chart mode")
+    for hz in [60, 90, 120, 144] {
+        check(GameFrameGenerationPolicy.permitsHighRefreshChart(maximumRefresh: hz, lowPower: false) == (hz >= 120), "Invalid chart display gate")
+        check(!GameFrameGenerationPolicy.permitsHighRefreshChart(maximumRefresh: hz, lowPower: true), "Enabled 120 Hz chart in low power")
+    }
+    let key = low ? "entryOutputResolution" : "outputResolution"
+    for (legacy, active) in [("1440fx", true), ("screenfx", true), ("1080fx", true), ("screen", false), ("desktop", false), ("1080p", false), ("720p", false)] {
+        preferences.set(legacy, forKey: key)
+        check(options.metalFX == active, "Lost the player's MetalFX setting")
+    }
+    for mode in [Int32(0), 1, 2] {
+        options.interpolation = mode
+        check(GameGraphicsPreferences(defaults: preferences, conservative: low).interpolation == mode, "Lost interpolation after restart")
+    }
+    options.metalFX = false
+    preferences.set("1440fx", forKey: key)
+    check(!options.metalFX, "A migrated setting replaced an explicit choice")
 }
 for bounds in [CGRect(x:0,y:0,width:968,height:440), CGRect(x:0,y:0,width:752,height:451)] {
     let safe = bounds.insetBy(dx:62,dy:24)
@@ -77,14 +99,7 @@ for family in [7, 8] {
     check(policy.supported && policy.conservative, "Entry GPU was excluded")
     check(!policy.allowsHDR && !policy.allowsRayTracing, "Entry GPU enabled HDR/RT")
     check(!policy.allows120(phone: false), "Entry tablet enabled 120 FPS")
-    for phone in [false, true] {
-        check(policy.defaultOutput(phone: phone, metalFX: true) == "720p", "Entry default exceeds conservative target")
-        for mode in ["1440fx", "screenfx", "screen", "1080p", "1080fx", "720p"] {
-            let capped = GameDisplayPolicy.outputMode(mode, phone: phone, conservative: policy.conservative)
-            let pixels = GameDisplayPolicy.drawableSize(mode: capped, bounds: CGRect(x: 0,y: 0,width: 1920,height: 1440), scale: 3)
-            check(pixels.width <= 1920 && pixels.height <= 1080, "Saved setting bypasses entry resolution limit")
-        }
-    }
+
 }
 let modern = GameHardwarePolicy(family: 9)
 check(modern.allowsHDR && modern.allowsRayTracing && modern.allows120(phone: false), "Modern feature policy regressed")
@@ -130,38 +145,9 @@ for name in ["Apple M3 Ultra", "Apple M5 Max", "Apple M5 Ultra"] {
 for name in ["Apple M3 Max", "Apple M4", "Apple M5", "Unknown"] { check(!GameFrameGenerationPolicy.native120ModelAllowed(soc: name, mac: true), "Native120 allowlist bypass") }
 print("Native120 exact Mac SoC allowlist and family9+ interpolation policy: PASS")
 
-// Explicit desktop/window pixel matching is a Mac output choice, not a new
-// graphics-feature capability. Phones/tablets retain their prior restrictions.
-for family in [7,8,9] {
-    let policy=GameHardwarePolicy(family:family)
-    precondition(GameDisplayPolicy.outputMode("desktop",phone:false,conservative:policy.conservative,mac:true)=="desktop")
-    precondition(GameDisplayPolicy.outputMode("screen",phone:false,conservative:policy.conservative,mac:true)=="screen")
-    if family<9 {precondition(!policy.allowsHDR && !policy.allowsRayTracing && !policy.allows120(phone:false))}
-}
-precondition(GameDisplayPolicy.outputMode("desktop",phone:true)=="1080p")
-precondition(GameDisplayPolicy.outputMode("desktop",phone:false)=="1080p")
-precondition(GameDisplayPolicy.desktopDrawableSize(pixels:CGSize(width:3840,height:2160))==CGSize(width:3840,height:2160))
-precondition(GameDisplayPolicy.desktopDrawableSize(pixels:CGSize(width:3456,height:2234))==CGSize(width:3456,height:1944))
-precondition(GameDisplayPolicy.desktopDrawableSize(pixels:CGSize(width:CGFloat.infinity,height:2160))==CGSize(width:1920,height:1080))
-precondition(GameDisplayPolicy.desktopDrawableSize(pixels:CGSize(width:20000,height:10000))==CGSize(width:1920,height:1080))
-print("Mac desktop pixels on family7/8/9, 16:9 aspect, invalid dimensions and mobile limits: PASS")
-
-for family in [7, 8, 9] {
-    for metalFX in [false, true] {
-        let hardware = GameHardwarePolicy(family: family)
-        let mode = hardware.defaultOutput(phone: false, metalFX: metalFX, mac: true)
-        check(mode == (family == 9 && metalFX ? "1080fx" : "1080p"), "Unexpected Mac default scaler")
-        for size in [CGSize(width: 960, height: 540), CGSize(width: 1366, height: 768)] {
-            let pixels = GameDisplayPolicy.drawableSize(mode: mode, bounds: CGRect(origin: .zero, size: size), scale: 2)
-            check(pixels == CGSize(width: 1920, height: 1080), "Mac default must keep a physical 1080p drawable")
-        }
-    }
-}
-check(GameHardwarePolicy(family: 9).defaultOutput(phone: false, metalFX: true) == "screenfx", "iPad default must track its display")
-check(GameHardwarePolicy(family: 9).defaultOutput(phone: true, metalFX: true) == "1080fx", "iPhone default must remain 1080p")
-print("Fixed Mac 1080p defaults, GPU scaler choice and independent mobile defaults: PASS")
-
 let fullHD = CGSize(width: 1920, height: 1080)
+check(GameDisplayPolicy.contentSize(fullHD: false, metalFX: false) == CGSize(width: 1280, height: 720), "Regular mobile output must stay 720p")
+check(GameDisplayPolicy.contentSize(fullHD: false, metalFX: true) == fullHD, "MetalFX 1080p output missing")
 let qhd = CGSize(width: 2560, height: 1440)
 let panel4K = CGSize(width: 3840, height: 2400)
 let hdPanel = CGSize(width: 1280, height: 720)
@@ -171,12 +157,13 @@ check(GameDisplayPolicy.orientedPanel(rotated, displayBounds: CGSize(width: 844,
 check(GameDisplayPolicy.orientedPanel(rotated, displayBounds: CGSize(width: 390, height: 844)) == rotated,
       "Portrait tabletop or vertical external display must keep its narrow width")
 for panel in [panel4K, hdPanel, CGSize(width: 1366, height: 768), rotated, CGSize(width: 1024, height: 600)] {
-    let largeWindow = CGRect(x: 0, y: 0, width: 3200, height: 1800)
-    for mode in ["720p", "1080p", "1080fx", "1440fx", "screen", "screenfx", "desktop"] {
-        let request = mode == "desktop" ? GameDisplayPolicy.desktopDrawableSize(pixels: largeWindow.size)
-            : GameDisplayPolicy.drawableSize(mode: mode, bounds: largeWindow, scale: 2)
+    for request in [GameDisplayPolicy.contentSize(fullHD: false, metalFX: false),
+                    GameDisplayPolicy.contentSize(fullHD: false, metalFX: true),
+                    GameDisplayPolicy.contentSize(fullHD: true, metalFX: false),
+                    GameDisplayPolicy.contentSize(fullHD: true, metalFX: true)] {
+        check(request.width <= 1920 && request.height <= 1080, "Content exceeds 1080p")
         let actual = GameDisplayPolicy.fitOutput(request, within: panel)
-        check(actual.width <= panel.width && actual.height <= panel.height, "\(mode) exceeded panel \(panel)")
+        check(actual.width <= panel.width && actual.height <= panel.height, "Content exceeded the active panel")
         check(actual.width <= request.width && actual.height <= request.height, "Ceiling enlarged a smaller preset")
         check(abs(actual.height - actual.width * 9 / 16) <= 1, "Aspect changed at an odd panel dimension")
     }

@@ -13,6 +13,44 @@ defer { try? fm.removeItem(at: temp) }
 let domain = "pjdv.tests.render." + UUID().uuidString
 let defaults = UserDefaults(suiteName: domain)!
 defer { defaults.removePersistentDomain(forName: domain) }
+// Character style augments the args file the ROM would open, without modifying its owner.
+do {
+    precondition(CharacterMaterialStyle.selected(in: defaults) == .original)
+    CharacterMaterialStyle.pc.select(in: defaults)
+    precondition(CharacterMaterialStyle.selected(in: defaults) == .pc)
+    CharacterMaterialStyle.original.select(in: defaults)
+    precondition(CharacterMaterialStyle.selected(in: defaults) == .original)
+    let base = temp.appendingPathComponent("style-base")
+    let mod = temp.appendingPathComponent("style-mod")
+    for dir in [base, mod] { try fm.createDirectory(at: dir, withIntermediateDirectories: false) }
+    let args = "args.txt", token = Data("-no_npr\n".utf8)
+    var layers = [mod.path]
+    let disabled = try CharacterMaterialStyle.original.prepare(rom: base, layers: &layers, temp: temp)
+    precondition(disabled == nil && layers == [mod.path])
+    func verify(_ expected: Data) throws {
+        var active = [mod.path]
+        let generated = try CharacterMaterialStyle.pc.prepare(rom: base, layers: &active, temp: temp)!
+        defer { try? fm.removeItem(at: generated) }
+        let files = try fm.contentsOfDirectory(atPath: generated.path)
+        let payload = try Data(contentsOf: generated.appendingPathComponent(args))
+        precondition(files == [args] && payload == expected && active == [generated.path, mod.path])
+    }
+    try verify(token)
+    try Data("-base\r\n".utf8).write(to: base.appendingPathComponent(args)); try verify(Data("-base\r\n".utf8) + token)
+    let original = Data("-mod\n# -no_npr\n-other".utf8) + Data([0xff])
+    let file = mod.appendingPathComponent(args)
+    try original.write(to: file); try verify(original + Data([10]) + token)
+    let reread = try Data(contentsOf: file); precondition(reread == original)
+    try Data("-existing\r\n   -no_npr\t\r\n".utf8).write(to: file)
+    let existing = try CharacterMaterialStyle.pc.prepare(rom: base, layers: &layers, temp: temp)
+    precondition(existing == nil && layers == [mod.path])
+    for bad in [Data([0, 65]), Data(repeating: 65, count: 256 * 1024 + 1)] {
+        try bad.write(to: file)
+        do { _ = try CharacterMaterialStyle.pc.prepare(rom: base, layers: &layers, temp: temp); preconditionFailure("accepted invalid args") }
+        catch { precondition(layers == [mod.path]) }
+    }
+}
+
 let key = "highRenderQuality"
 func choice() -> GameRenderQuality { .selection(defaults: defaults, key: key) }
 
@@ -29,23 +67,44 @@ GameRenderQuality.automatic.store(in: defaults, key: key)
 precondition(choice() == .automatic && defaults.object(forKey: key) == nil)
 
 let internalResolution = InternalSceneResolution(defaults: defaults)
-precondition(!internalResolution.enabled)
-defaults.set("1440fx", forKey: "outputResolution")
-internalResolution.select(true)
-precondition(InternalSceneResolution(defaults: defaults).enabled && choice() == .automatic)
-let isolated = ["PJDV_APP_DATA_TEST_ROOT": temp.path, InternalSceneResolution.environmentKey: "0"]
-let forcedOff = InternalSceneResolution(defaults: defaults, testEnvironment: isolated)
-precondition(!forcedOff.enabled)
-forcedOff.select(false)
-precondition(internalResolution.enabled)
-internalResolution.select(false)
-var forcedOn = isolated
-forcedOn[InternalSceneResolution.environmentKey] = "1"
-precondition(InternalSceneResolution(defaults: defaults, testEnvironment: forcedOn).enabled)
-forcedOn.removeValue(forKey: "PJDV_APP_DATA_TEST_ROOT")
-precondition(!InternalSceneResolution(defaults: defaults, testEnvironment: forcedOn).enabled)
-precondition(defaults.string(forKey: "outputResolution") == "1440fx")
-print("Opt-in internal 1080p, independent output setting and isolated launch overrides passed")
+typealias Mode = InternalSceneResolution.Mode
+func resolved(_ settings: InternalSceneResolution = internalResolution, _ ceiling: Mode = .fullHD) -> Mode {
+    settings.effective(upTo: ceiling)
+}
+let highMac = InternalSceneResolution(defaults: defaults, mac: true, highPerformanceMac: true, gpuFamily: 9)
+let family7Mac = InternalSceneResolution(defaults: defaults, mac: true, highPerformanceMac: true, gpuFamily: 7)
+let ipad = InternalSceneResolution(defaults: defaults, gpuFamily: 9)
+let entryMac = InternalSceneResolution(defaults: defaults, mac: true, gpuFamily: 7)
+precondition(resolved(entryMac) == .hd && entryMac.maximum(panel: CGSize(width: 1920, height: 1080)) == .fullHD)
+let fullPanel = CGSize(width: 3840, height: 2400)
+precondition(resolved() == .hd && resolved(ipad) == .hd && resolved(highMac) == .fullHD)
+precondition(resolved(highMac,.hd) == .hd && defaults.object(forKey: "experimentalInternalHeight") == nil)
+precondition(highMac.maximum(panel:fullPanel) == .fullHD && family7Mac.maximum(panel:fullPanel) == .fullHD)
+precondition(ipad.maximum(panel:fullPanel) == .hd && internalResolution.maximum(panel:fullPanel) == .hd)
+precondition(highMac.maximum(panel:CGSize(width:2420,height:1668)) == .fullHD)
+precondition(highMac.maximum(panel:CGSize(width:1600,height:900)) == .hd)
+precondition(ipad.maximum(panel:CGSize(width:1279,height:720)) == .original)
+precondition(InternalSceneResolution(defaults:defaults,gpuFamily:6).maximum(panel:fullPanel) == .original)
+for oldHeight in [1080,1440,2160] {
+    defaults.set(oldHeight, forKey: "experimentalInternalHeight")
+    precondition(resolved(ipad) == .hd && resolved() == .hd)
+    precondition(resolved(highMac) == .fullHD)
+    precondition(defaults.integer(forKey: "experimentalInternalHeight") == oldHeight)
+}
+defaults.removeObject(forKey:"experimentalInternalHeight")
+defaults.set(false,forKey:"experimentalInternal1080p");precondition(resolved(ipad) == .original && resolved(highMac) == .original)
+defaults.set(true,forKey:"experimentalInternal1080p");precondition(resolved(ipad) == .hd && resolved(highMac) == .fullHD)
+defaults.set("1440fx",forKey:"outputResolution");internalResolution.select(.original);precondition(resolved(ipad) == .original && resolved(highMac) == .original)
+let isolated = ["PJDV_APP_DATA_TEST_ROOT":temp.path,InternalSceneResolution.environmentKey:"1440"]
+let forced = InternalSceneResolution(defaults: defaults, testEnvironment: isolated)
+forced.select(.hd);precondition(resolved(forced) == .hd && resolved() == .original)
+let forcedMac = InternalSceneResolution(defaults: defaults, mac: true, highPerformanceMac: true, gpuFamily: 9, testEnvironment: isolated)
+precondition(resolved(forcedMac) == .fullHD && resolved(forcedMac,.fullHD) == .fullHD)
+let oldOverride = ["PJDV_APP_DATA_TEST_ROOT":temp.path,"PJDV_INTERNAL_1080P":"1"]
+precondition(resolved(InternalSceneResolution(defaults:defaults,testEnvironment:oldOverride)) == .hd)
+precondition(resolved(InternalSceneResolution(defaults:defaults,testEnvironment:[InternalSceneResolution.environmentKey:"1080"])) == .original)
+internalResolution.select(.hd);precondition(resolved(highMac) == .hd && defaults.string(forKey:"outputResolution") == "1440fx")
+print("Original, fixed 720p, optional Mac 1080p, legacy preferences, hardware/panel caps and independent output passed")
 
 var ownedTestLayers = [URL]()
 defer { for layer in ownedTestLayers { try? fm.removeItem(at: layer) } }

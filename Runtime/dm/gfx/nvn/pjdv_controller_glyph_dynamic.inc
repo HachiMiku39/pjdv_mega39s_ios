@@ -16,10 +16,17 @@ static NSDictionary *pjdv_glyph_match_linear(const tex_t *t,const uint8_t *bytes
 }
 static void pjdv_glyph_forget(uint64_t serial){
     pthread_mutex_lock(&g_pjdv_glyph_mu);
-    [g_pjdv_glyph_shadows removeObjectForKey:@(serial)];[g_pjdv_glyph_serials removeObjectForKey:@(serial)];pthread_mutex_unlock(&g_pjdv_glyph_mu);
+    [g_pjdv_chart_serials removeObjectForKey:@(serial)];[g_pjdv_glyph_shadows removeObjectForKey:@(serial)];[g_pjdv_glyph_serials removeObjectForKey:@(serial)];pthread_mutex_unlock(&g_pjdv_glyph_mu);
 }
 static void pjdv_glyph_capture(const tex_t *t,unsigned level,unsigned layer,const NVNcopyRegion *r,const uint8_t *bytes,size_t pitch){
-    pjdv_glyph_init();if(!t || !bytes || t->d.target!=1 || t->d.levels>2 || (t->d.format!=0x44 && t->d.format!=0x4b) || layer || r->xoffset || r->yoffset || r->zoffset || r->depth!=1 ||
+    pjdv_glyph_init();
+    // A re-upload, including a partial base-level write, invalidates the previous full digest.
+    if(t && !level && !layer) {
+        pthread_mutex_lock(&g_pjdv_glyph_mu);
+        [g_pjdv_chart_serials removeObjectForKey:@(t->serial)];
+        pthread_mutex_unlock(&g_pjdv_glyph_mu);
+    }
+    if(!t || !bytes || t->d.target!=1 || t->d.levels>2 || (t->d.format!=0x44 && t->d.format!=0x4b) || layer || r->xoffset || r->yoffset || r->zoffset || r->depth!=1 ||
         r->width!=MAX(1,t->d.width>>level) || r->height!=MAX(1,t->d.height>>level))return;
     pthread_mutex_lock(&g_pjdv_glyph_mu);if(!g_pjdv_glyph_shadows)g_pjdv_glyph_shadows=[NSMutableDictionary dictionary];
     PJDVGlyphShadow *shadow=g_pjdv_glyph_shadows[@(t->serial)];pthread_mutex_unlock(&g_pjdv_glyph_mu);
@@ -27,6 +34,12 @@ static void pjdv_glyph_capture(const tex_t *t,unsigned level,unsigned layer,cons
         NSDictionary *recipe=pjdv_glyph_match_linear(t,bytes,pitch);
         if(!recipe){if(shadow){pjdv_glyph_forget(t->serial);atomic_fetch_add(&g_ser_gen,1);}return;}
         if(shadow)pjdv_glyph_forget(t->serial);
+        if([recipe[@"chartOnly"] boolValue]) {
+            pthread_mutex_lock(&g_pjdv_glyph_mu);
+            g_pjdv_chart_serials[@(t->serial)] = recipe[@"sha256"];
+            pthread_mutex_unlock(&g_pjdv_glyph_mu);
+            return; // No shadow allocation, controller substitution or crop for a chart-only identity.
+        }
         shadow=[PJDVGlyphShadow new];shadow->t=*t;shadow->storage=[NSMutableData dataWithLength:t->L.size];shadow->t.mem=shadow->storage.mutableBytes;shadow->t.has_layout=1;
         pthread_mutex_lock(&g_pjdv_glyph_mu);g_pjdv_glyph_shadows[@(t->serial)]=shadow;pthread_mutex_unlock(&g_pjdv_glyph_mu);
     }

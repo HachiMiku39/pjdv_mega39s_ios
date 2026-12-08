@@ -623,10 +623,14 @@ int svc_thread(int num, uint64_t *regs) {
                 struct timespec ts = {0, 1000000}; nanosleep(&ts, 0); }
         } else if (ns > 0) {
 #if defined(DM_GAME_M39)
-            uint64_t until=now_ns()+(uint64_t)ns;
-            while(now_ns()<until && !atomic_load(&g_session_park)){
-                uint64_t remain=until-now_ns();if(remain>20000000)remain=20000000;
-                struct timespec ts={remain/1000000000,remain%1000000000};nanosleep(&ts,0);
+            const uint64_t started = now_ns();
+            while (!atomic_load(&g_session_park)) {
+                // Use the same clock sample for the expiry check and the subtraction.
+                const uint64_t elapsed = now_ns() - started;
+                if (elapsed >= (uint64_t)ns) break;
+                const uint64_t remaining = (uint64_t)ns - elapsed;
+                const struct timespec ts = { .tv_sec = 0, .tv_nsec = (long)(remaining < 20000000 ? remaining : 20000000) };
+                nanosleep(&ts, NULL);
             }
 #else
             struct timespec ts = {ns / 1000000000, ns % 1000000000}; nanosleep(&ts, 0);

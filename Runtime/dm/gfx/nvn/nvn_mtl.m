@@ -677,12 +677,23 @@ static int tbdr_on(void);
 
 // Sampled before replay starts, on the submission thread. Texture promotion
 // is decided once per guest texture lifetime, at first render-target binding.
-static int g_pjdv_internal1080;
+// At fixed 720p the song profile uses the full guest viewport. The original
+// color/depth surfaces and FXAA texels already match 1280x720. Reallocating
+// them at the same size would invalidate sampled views on successive passes.
+static int g_pjdv_internal_height;
+static inline bool pjdv_promotes_guest_framebuffer(void) {
+    return g_pjdv_internal_height > 720;
+}
 static uint64_t g_sub_serial;   // 第几次提交（并行预编「每次提交只预测一次」用） | Submission index (used by the parallel precompile's 'predict only once per submission')
 void mtl_sub_begin(void) {
     mtl_init();extern void pjdv_begin_game_graphics(void);pjdv_begin_game_graphics();g_sub_serial++;
-    const char *internal = getenv("PJDV_INTERNAL_1080P");
-    g_pjdv_internal1080 = internal && !strcmp(internal, "1");
+    const char *height = getenv("PJDV_INTERNAL_HEIGHT");
+    const int requestedHeight = height && !strcmp(height, "1080") ? 1080 :
+                                height && !strcmp(height, "720") ? 720 : 0;
+    if (requestedHeight != g_pjdv_internal_height) {
+        g_pjdv_internal_height = requestedHeight;
+        MLOG("PJDV internal scene height=%d, guest framebuffer=1280x720", requestedHeight);
+    }
     if (tbdr_on() == 0 && g_ruler_pending) { g_ruler_truth = 0; g_ruler_pending = 0; MLOG("DM_NVN_RULER：切到被测模式"); }
     defer_drain();
     defer_reset();
@@ -1136,6 +1147,15 @@ static void serial_del(uint64_t k) { pthread_mutex_lock(&g_smu); id old = hm_get
 - (void)dealloc { if(!glyphOnly)res_remove(tex); res_remove(glyph); }
 @end
 #include "pjdv_controller_glyphs.inc"
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+int pjdv_note_atlas_sha256(uint64_t serial,char hash[65]){
+    if(!hash)return 0;hash[0]=0;
+    pthread_mutex_lock(&g_pjdv_glyph_mu);
+    NSString *v=g_pjdv_chart_serials[@(serial)] ?: g_pjdv_glyph_serials[@(serial)][@"sha256"];
+    if(v.length==64) strlcpy(hash,v.UTF8String,65);
+    pthread_mutex_unlock(&g_pjdv_glyph_mu);return hash[0]!=0;
+}
+#endif
 static uint64_t g_pkg_uploads, g_pkg_reuploads, g_pkg_miss;
 static uint64_t g_pfv_upgrades;
 // DM_NVN_DIRTYCHECK=1（诊断，对照真值）：每次使用都全量哈希池内容，变了却没被脏页跟踪检出 = 漏检
@@ -1630,8 +1650,8 @@ static void pjdv_prepare_internal_target(const tex_t *t, BOOL discard) {
         case MTLPixelFormatDepth32Float: case MTLPixelFormatDepth16Unorm: break;
         default: return;
     }
-    desc.width = 1920;
-    desc.height = 1080;
+    desc.height = g_pjdv_internal_height;
+    desc.width = desc.height * 16 / 9;
     id<MTLTexture> target = [g_dev newTextureWithDescriptor:desc];
     if (!target) return;
     res_add(target);
@@ -1643,15 +1663,20 @@ static void pjdv_prepare_internal_target(const tex_t *t, BOOL discard) {
         return;
     }
     serial_put(t->serial, target);
-    MLOG("PJDV internal framebuffer ser=%llu format=%lu guest=1280x720 physical=1920x1080",
-         (unsigned long long)t->serial, (unsigned long)desc.pixelFormat);
+    MLOG("PJDV internal framebuffer ser=%llu format=%lu guest=1280x720 physical=%lux%lu",
+         (unsigned long long)t->serial, (unsigned long)desc.pixelFormat,
+         (unsigned long)target.width, (unsigned long)target.height);
+}
+// Use the actual attachment for each operation. Native, promoted, and
+// integer-coordinate images can coexist in one submission.
+static double pjdv_framebuffer_scale(const tex_t *t, NSUInteger width, NSUInteger height) {
+    if (!t || t->d.width != 1280 || t->d.height != 720) return 1.0;
+    if (width == 1920 && height == 1080) return 1.5;
+    if (width == 2560 && height == 1440) return 2.0;
+    return 1.0;
 }
 static int pjdv_is_promoted(const tex_t *t, id<MTLTexture> physical) {
-    return t && t->d.width == 1280 && t->d.height == 720 &&
-           physical.width == 1920 && physical.height == 1080;
-}
-static long pjdv_raster_edge(long guest, int promoted) {
-    return promoted ? lround((double)guest * 1.5) : guest;
+    return pjdv_framebuffer_scale(t,physical.width,physical.height) > 1.0;
 }
 // 内存读数行（常开、低频、封顶）：常驻内存、显卡已分配、延迟释放队列、驻留集对象数、在册内存池数 / 峰值 / 跟踪表容量、贴图重传累计、游戏堆总量 / 余量 / 最大可分配块（宿主 dm_guest_heap_stat）、离系统内存上限还有多少（仅 iOS）。
 // 用途：定「没有日志的闪退」——系统按内存杀进程前不给任何通知，只有事先留下的读数能说明是哪个数一路往上涨。
@@ -2050,6 +2075,11 @@ static void sd_finish(void);
 // 首绘不混合、写满通道，覆盖到的每个像素都被它重写，原内容不可见（Switch 直接渲染无此开销；TBDR 上读入 = 整块从内存读进 tile）
 // Load elision (fully covering first draw): if the draw that opens the pass can be proven to cover a color attachment in full (first_draw_covers), that attachment's load becomes DontCare -
 // the first draw does not blend and writes all channels, every covered pixel is rewritten by it, and the original content is not visible (Switch immediate-mode rendering has no such cost; on TBDR load = reading the whole thing from memory into the tile)
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+#include "chart120/replay_geometry.inc"
+#include "chart120/note_quad_resolver.inc"
+#include "chart120/target_ring.inc"
+#endif
 static const p_draw *g_fd_dw; static const p_draw_idx *g_fd_di;   // 开通道的这次绘制（非索引 / 索引其一）；仅 draw() 开通道期间非空 | The draw that opens the pass (one of non-indexed / indexed); non-null only while draw() is opening a pass
 static uint64_t g_fd_n;         // 累计判可省的附件数 | Cumulative number of attachments judged elidable
 static int g_fd_why;            // 最近一次不成立的原因（PASSDUMP 的 Q 行：1 无程序 2 着色器 3 附件 4 混合/掩码/光栅 5 深度模板测试 6 顶点数 7 位置属性 8 格式/流 9 越界 10 地址 11 几何） | Reason for the most recent failure (Q line of PASSDUMP: 1 no program 2 shader 3 attachment 4 blend/mask/raster 5 depth-stencil test 6 vertex count 7 position attribute 8 format/stream 9 out of bounds 10 address 11 geometry)
@@ -2241,6 +2271,14 @@ static RENC rp_begin_ex(int clear_only) {
       void ts_note(id pd, NSUInteger nc); ts_note(pd, (NSUInteger)R.rt.n); }
     ser_gate();
     g_enc = enc_r_begin(pd);
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+    if (pjReplayEnabled()) {
+        uint64_t f=atomic_load(&g_cur_frame);
+        for(unsigned i=0;i<R.rt.n && i<8;i++) if(R.rt.color[i])pjInvalidate(f,R.rt.color[i]->serial);
+        if (pjStartCandidate && R.rt.n == 1 && R.rt.color[0])
+            g_enc = pjWrap(g_enc,pd,g_cb,f,R.rt.color[0]->serial);
+    }
+#endif
     args_dirty_all();
     g_stat_pass++;
     if (enc_label_on()) { id<MTLTexture> lt = pd.colorAttachments[0].texture ?: pd.depthAttachment.texture ?: pd.stencilAttachment.texture; g_el_w = (int)lt.width; g_el_h = (int)lt.height; g_el_draws = 0; g_el_key[0] = 0; }
@@ -2335,6 +2373,9 @@ static void shmap_load(void) {
 - (void)dealloc {free(ab_template);}
 @end
 #include "nvn_pso_skey.h"
+#if DM_GAME_M39
+#include "pjdv_priority_pso.inc"
+#endif
 @interface NvProg : NSObject { @public NvShader *sh[6]; } @end
 @implementation NvProg @end
 // 预热项：后台建好、等提交线程领用。vs / fs 强引用（pso 里只是裸指针，后台字典随任务结束释放）
@@ -3121,9 +3162,16 @@ static __unsafe_unretained id<MTLRenderPipelineState> pso_get(NvProg *pr, MTLRen
         MTLRenderPipelineDescriptor *d = pso_desc(&k, vs, fs, override, g_pso_lmap != NULL);
         ps = [g_dev newRenderPipelineStateWithDescriptor:d error:&e];
     }
-    g_bp_pso_n++; g_bp_pso_ns += bp_now() - bt;
+    uint64_t blocked = bp_now() - bt;
+    g_bp_pso_n++; g_bp_pso_ns += blocked;
     if (!ps) { MLOG("【红】建渲染管线失败 vs=%s fs=%s dfmt=%u sfmt=%u depthOut=%d nvnDepth=%d dt=%d dw=%d：%s", vs->key, fs ? fs->key : "-", k.dfmt, k.sfmt, fs ? fs->rf.writes_depth : 0, R.rt.depth != NULL, (int)S.ds.dt, (int)S.ds.dw, e.localizedDescription.UTF8String); return nil; }
     pso_skey sk; char shex[sizeof sk * 2 + 1]; pso_skey_from(&k, vs, fs, g_pso_lmap != NULL, g_pso_lmap ? &g_pso_fz : NULL, &sk); pso_skey_hex(&sk, shex);
+    #if DM_GAME_M39
+    if (!override && !g_pso_lmap && blocked >= PJDV_PRIORITY_PSO_NS) {
+        extern uint64_t dm_nvn_frame_count(void);
+        pjdv_priority_note(shex, blocked, dm_nvn_frame_count(), &sk);
+    }
+    #endif
     if(!override || g_pso_lmap){pso_record("R\t%s\n", shex);pso_user_record("R\t%s\n", shex);}
     hm_put_id(&g_pso, &k, ps);
     return ps;
@@ -3148,7 +3196,15 @@ static void warm_worker(NSArray<NSString *> *paths) {
         NSMutableDictionary<NSString *, NvShader *> *dict = [NSMutableDictionary dictionary];
         NSMutableSet<NSString *> *seen = [NSMutableSet set];
         for (NSString *path in paths) {
-            NSString *txt = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+            NSString *txt;
+#if DM_GAME_M39
+            if ([path isEqual:g_priority_pso_path]) {
+                NSMutableString *verified = [NSMutableString string];
+                for (NSString *k in pjdv_priority_read(path)) [verified appendFormat:@"R\t%@\n", k];
+                txt = verified;
+            } else
+#endif
+                txt = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
             if (!txt) { MLOG("【红】预热清单读取失败：%s", path.UTF8String); continue; }
             for (NSString *line in [txt componentsSeparatedByString:@"\n"]) {
                 if (!line.length || [line hasPrefix:@"#"] || [seen containsObject:line]) continue;
@@ -3211,10 +3267,18 @@ static void warm_start(void) {
         paths = @[@(e)];
     } else {
         NSString *seed = [g_shmap_path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"pso_manifest.tsv"];
-        NSMutableArray<NSString *> *all = [NSMutableArray arrayWithObject:seed];
-        NSString *user = pso_user_path();
-        if (user && [NSFileManager.defaultManager fileExistsAtPath:user]) [all addObject:user];
-        if (![NSFileManager.defaultManager fileExistsAtPath:seed]) return;
+        NSMutableArray<NSString *> *all = [NSMutableArray array];
+#if DM_GAME_M39
+        pjdv_priority_configure();
+        if (g_priority_pso_path && [NSFileManager.defaultManager fileExistsAtPath:g_priority_pso_path])
+            [all addObject:g_priority_pso_path];
+#endif
+        if ([NSFileManager.defaultManager fileExistsAtPath:seed]) {
+            [all addObject:seed];
+            NSString *user = pso_user_path();
+            if (user && [NSFileManager.defaultManager fileExistsAtPath:user]) [all addObject:user];
+        }
+        if (!all.count) return;
         paths = all;
     }
     if (!g_warm_items) g_warm_items = [NSMutableArray array];
@@ -3573,6 +3637,9 @@ static id<MTLTexture> simulator_border_coverage(id<MTLTexture> source){
 // CPU views of simulator pool aliases can still contain pre-copy zeroes.
 static NSMutableArray *g_pjdv_input_readbacks;
 static uint64_t g_pjdv_input_frame=UINT64_MAX;
+#include "pjdv_fxaa.h"
+#include "pjdv_scene_history.h"
+static PJDVSceneHistory g_pjdv_scene_history;
 static int encode_args(id<MTLCommandEncoder> en, NvShader *sh, int nvn_stage, int metal_vertex) {
     if (!sh->ae) return 1;
     uint64_t profile_start=bind_profile()?now_ns():0;
@@ -3585,7 +3652,10 @@ static int encode_args(id<MTLCommandEncoder> en, NvShader *sh, int nvn_stage, in
     #define CHECK_OBJECT(a, object) ((void)0)
 #endif
     args_sync_dirty();
-    if (!passdump() && !g_args_dirty[nvn_stage] && sh->ab_buf && sh->ab_pass == g_pass.serial && nvn_stage != 5) {
+    // Unlike a direct guest buffer binding, a copied uniform must observe even
+    // in-place changes at the same guest address on the next draw.
+    const BOOL promotedFXAA = pjdv_promotes_guest_framebuffer() && nvn_stage == 1 && !strcmp(sh->key, "18007bee90211d7e_b");
+    if (!passdump() && !promotedFXAA && !g_args_dirty[nvn_stage] && sh->ab_buf && sh->ab_pass == g_pass.serial && nvn_stage != 5) {
         bind_args(en, nvn_stage, metal_vertex, sh->ab_buf, sh->ab_gpu, sh->ab_off, sh->rf.abi);
         g_stat_args_reuse++;
         if(profile_start){g_bind_ns+=now_ns()-profile_start;g_bind_count++;}
@@ -3610,6 +3680,14 @@ static int encode_args(id<MTLCommandEncoder> en, NvShader *sh, int nvn_stage, in
     if (bl) { bl_pass[nvn_stage] = g_stat_pass; PD("K %llu st%d key=%s nb=%d", g_stat_pass, nvn_stage, sh->key[0] ? sh->key : sh->builtin ? sh->builtin : "?", sh->rf.nb); }
     pthread_mutex_lock(&g_rmu);   // 贴图 / 采样器登记表可能正被游戏线程扩容或改写 | The texture / sampler registration tables may be being grown or rewritten by the game thread
     uint64_t resolved_reg=g_reg_gen,resolved_ser=g_ser_gen;
+    if (pjdv_promotes_guest_framebuffer() && nvn_stage == 1 && !strcmp(sh->key, "bea1640c5b0d28ba_b")) {
+        int color = S.tex[1][0] & 0xfffff, history = S.tex[1][1] & 0xfffff;
+        if (color > 0 && color < g_ntreg && history > 0 && history < g_ntreg &&
+            g_treg[color].ok && g_treg[history].ok) {
+            pjdv_history_confirm(&g_pjdv_scene_history, atomic_load(&g_cur_frame), sh->key,
+                                 g_treg[color].t.serial, g_treg[history].t.serial);
+        }
+    }
     for (int i = 0; i < sh->rf.nb; i++) {
         const nvn_rbind *b = &sh->rf.b[i];
         int reg = b->reg, aid = b->aid;
@@ -3619,6 +3697,29 @@ static int encode_args(id<MTLCommandEncoder> en, NvShader *sh, int nvn_stage, in
             if (!u || !u->addr || !mtl_gpu_addr(u->addr, u->size ? u->size : 1, &mb, &mo, &gpu)) { RED_ONCE(16, "阶段 %d cb%d 没有绑定 uniform 缓冲", nvn_stage, reg); continue; }
             use_rec("buf", u->addr, u->size, 0, NULL);
             if (nvn_stage == 0 && reg == 0 && g_ui_moff != 0) { uint64_t pg = ui_mat_patch(u, mb, mo); if (pg) gpu = pg; }
+            id<MTLBuffer> bound = (__bridge id<MTLBuffer>)mb;
+            if (promotedFXAA && reg == 1 && u->size == 5 * sizeof(float) &&
+                bound.storageMode == MTLStorageModeShared && pjdv_fxaa_span(mo, u->size, bound.length) &&
+                !pend_hits(u->addr, u->size)) {
+                const int tid = (int)(S.tex[1][0] & 0xfffff);
+                if (tid > 0 && tid < g_ntreg && g_treg[tid].ok && pjdv_framebuffer_layout(&g_treg[tid].t)) {
+                    id<MTLTexture> input = tex_by_id(tid);
+                    const uint8_t *source = bound.contents;
+                    float adjusted[5];
+                    if (source && pjdv_fxaa_constants(source + mo, u->size, (unsigned)input.width, (unsigned)input.height, adjusted)) {
+                        id<MTLBuffer> scratch;
+                        size_t offset = arena_alloc(sizeof adjusted, &scratch);
+                        uint8_t *destination = scratch.contents;
+                        if (destination && g_cur_arena->gpu && pjdv_fxaa_span(offset, sizeof adjusted, scratch.length)) {
+                            memcpy(destination + offset, adjusted, sizeof adjusted);
+                            gpu = g_cur_arena->gpu + offset;
+                            bound = scratch;
+                            if (bl) PD("FXAAtexel %llu input=%lux%lu step=%.9g,%.9g", g_stat_pass,
+                                       (unsigned long)input.width, (unsigned long)input.height, adjusted[0], adjusted[1]);
+                        }
+                    }
+                }
+            }
             if (bl) {
                 PD("B %llu st%d cb reg%d addr=%#llx size=%llu pool=%#llx+%#llx f=%g,%g,%g,%g", g_stat_pass, nvn_stage, reg, (unsigned long long)u->addr, (unsigned long long)u->size,
                    (unsigned long long)(u->addr - mo), (unsigned long long)mo, ((float *)u->addr)[0], ((float *)u->addr)[1], ((float *)u->addr)[2], ((float *)u->addr)[3]);
@@ -3631,7 +3732,7 @@ static int encode_args(id<MTLCommandEncoder> en, NvShader *sh, int nvn_stage, in
                 }
             }
             slots[aid] = gpu;
-            USE((__bridge id<MTLBuffer>)mb, MTLResourceUsageRead);
+            USE(bound, MTLResourceUsageRead);
         } else if (b->kind == NVN_RB_SAMP || b->kind == NVN_RB_SAMPT) {   // SAMPT：合并句柄（贴图号 | 采样器号 << 20）的采样器部分 | SAMPT: the sampler part of a combined handle (texture ID | sampler ID << 20)
             int sid = reg < 128 ? (int)((b->kind == NVN_RB_SAMPT ? S.tex[nvn_stage][reg] : S.samp[nvn_stage][reg]) >> 20) : 0;
             __unsafe_unretained id<MTLSamplerState> ss = sid ? (__bridge id<MTLSamplerState>)samp_fast(sid) : nil;
@@ -5256,7 +5357,7 @@ static void pjdv_protect_image_coordinates(NvShader *sh, int stage);
 static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (!S.prog) { RED_ONCE(18, "绘制前没有绑定程序"); return; }
     __unsafe_unretained NvProg *pr = prog_get(S.prog);
-    if(g_pjdv_internal1080 && pr) {
+    if(pjdv_promotes_guest_framebuffer() && pr) {
         pjdv_protect_image_coordinates(pr->sh[0],0);
         pjdv_protect_image_coordinates(pr->sh[1],1);
     }
@@ -5390,7 +5491,17 @@ frz_plain:;
     int mode = defer_q_draw ? 0 : need == 0 ? 2 : need == 2 ? 3 : need == 1 ? 4 : 0;   // 2 都不挂 3 只挂模板 4 只挂深度 | 2 attach neither, 3 attach stencil only, 4 attach depth only
     int skip_d = mode != 0;
     if (!g_enc) { g_fd_dw = dw; g_fd_di = di; }
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+    pjStartCandidate = !g_enc && pjReplayEnabled() && dw && dw->first == 0 && dw->count == 4 &&
+        dw->prim == 5 && S.nattr == 0 && pr->sh[0] && pr->sh[1] &&
+        !strcmp(pr->sh[0]->key,"88b04564c96e5987_b") && !strcmp(pr->sh[1]->key,"a6425740fca44220_b") &&
+        !(S.color.blend_en & 1) && (S.chmask.mask & 15) == 15 && !S.ds.dt && !S.ds.dw && !S.ds.st &&
+        !S.ms.a2c && S.poly.mode == NVN_POLYGON_MODE_FILL && S.poly.cull==NVN_FACE_NONE;
+#endif
     id<MTLRenderCommandEncoder> en = rp_begin_ex(mode);
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+    pjStartCandidate = 0;
+#endif
     g_fd_dw = NULL; g_fd_di = NULL;
     if (!en) return;
     if (defer_q_draw) defer_replay();
@@ -5434,24 +5545,42 @@ frz_plain:;
         if (uh > 0 && uh < 1) { if (ui_cover_all(uh)) vs = 1 / uh; else if (uy > 0) { so = lround(uy * th); if (ui_mat_ok()) moff = 2 * uy; else { vo = so; static int n; if (n++ < 4) MLOG("界面下移：投影矩阵这次读不到，退回挪视口（通道 %llu）", g_stat_pass); } } } }
     if (moff != g_ui_moff) { g_ui_moff = moff; g_args_dirty[0] = 1; }
     const tex_t *attachment = R.rt.n && R.rt.color[0] ? R.rt.color[0] : R.rt.depth;
-    const int promoted = tw == 1920 && th == 1080 &&
-                         attachment && attachment->d.width == 1280 && attachment->d.height == 720;
-    const double scale = promoted ? 1.5 : 1.0;
+    const double scale = pjdv_framebuffer_scale(attachment, tw, th);
     MTLViewport vp = S.has_vp ?
         (MTLViewport){S.vp[0][0]*scale, S.vp[0][1]*scale+vo, S.vp[0][2]*scale, S.vp[0][3]*scale*vs, S.dr[0], S.dr[1]} :
         (MTLViewport){0, vo, tw, th*vs, 0, 1};
     enc_r_viewport(en, vp);
     MTLScissorRect sc = {0, 0, tw, th};
     if (R.has_sc) {
-        long x0 = R.sc.x < 0 ? 0 : pjdv_raster_edge(R.sc.x, promoted);
-        long y0 = R.sc.y <= 0 ? 0 : pjdv_raster_edge(R.sc.y, promoted) + so;
-        long x1 = pjdv_raster_edge((long)R.sc.x + R.sc.w, promoted);
-        long y1 = vs != 1 ? (long)th : pjdv_raster_edge((long)R.sc.y + R.sc.h, promoted) + so;
+        long x0 = R.sc.x < 0 ? 0 : lround(R.sc.x * scale);
+        long y0 = R.sc.y <= 0 ? 0 : lround(R.sc.y * scale) + so;
+        long x1 = lround(((long)R.sc.x + R.sc.w) * scale);
+        long y1 = vs != 1 ? (long)th : lround(((long)R.sc.y + R.sc.h) * scale) + so;
         if (x1 > (long)tw) x1 = tw; if (y1 > (long)th) y1 = th;
         if (x1 <= x0 || y1 <= y0) return;
         sc = (MTLScissorRect){(NSUInteger)x0, (NSUInteger)y0, (NSUInteger)(x1 - x0), (NSUInteger)(y1 - y0)};
     }
     enc_r_scissor(en, sc);
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+    if (pjActive && (id)en == pjActive) {
+        uint64_t atlas=0;
+        if(pr->sh[1]) for(int j=0;j<pr->sh[1]->rf.nb;j++){
+            const nvn_rbind *binding=&pr->sh[1]->rf.b[j];
+            if(binding->kind==NVN_RB_TEX && binding->reg<128){atlas=h_ser(S.tex[1][binding->reg]);break;}
+        }
+        pjDrawMeta(pjActive,pr->sh[0]->key,pr->sh[1]->key,atlas,S.vbuf[0].address,
+                   S.nattr==3 && S.stream[0].stride==24 && !S.attr[0].stream && !S.attr[1].stream && !S.attr[2].stream && S.attr[0].fmt==0x22 && S.attr[1].fmt==0x27 && S.attr[2].fmt==0x16 && S.attr[0].offset==0 && S.attr[1].offset==12 && S.attr[2].offset==16, S.ds.dt||S.ds.dw||S.ds.st, vp,sc);
+        pjActive->vRange=S.vbuf[0].size;
+        if (pjActive->geometry && (!pjActive->vRange || pjActive->vRange>4u*1024*1024 ||
+            pend_hits(S.vbuf[0].address,pjActive->vRange) ||
+            (di && pend_hits(di->ibuf,(uint64_t)di->count*(di->itype==1?2:4)))))pjActive->geometry=NO;
+        const p_bind_buf *u=&S.ubo[0][0];void *mb=NULL;uint64_t mo=0;
+        if(u->addr && u->size>=64 && !pend_hits(u->addr,64) && mtl_addr(u->addr,64,&mb,&mo)) {
+            const uint8_t *raw=[(__bridge id<MTLBuffer>)mb contents];
+            if(raw){memcpy(pjActive->quad.transform,raw+mo,64);pjActive->quad.hasTransform=true;}
+        }
+    }
+#endif
     enc_r_depth_clip(en, !S.depth_clamp);
     if (S.poly.cull == NVN_FACE_FRONT_AND_BACK) return;
     enc_r_cull(en, S.poly.cull == NVN_FACE_FRONT ? MTLCullModeFront : S.poly.cull == NVN_FACE_BACK ? MTLCullModeBack : MTLCullModeNone);
@@ -5682,7 +5811,7 @@ static void dispatch(const p_dispatch *dp) {
     if (!S.prog) { RED_ONCE(27, "派发前没有绑定程序"); return; }
     NvShader *cs = prog_get(S.prog)->sh[5];
     if (!cs) { RED_ONCE(28, "派发的程序没有计算着色器（或未映射）"); return; }
-    if(g_pjdv_internal1080) pjdv_protect_image_coordinates(cs,5);
+    if(pjdv_promotes_guest_framebuffer()) pjdv_protect_image_coordinates(cs,5);
     const void *k = (__bridge const void *)cs;
     id<MTLComputePipelineState> ps = hm_get_id(&g_cps, &k);
     if (!ps) {
@@ -5803,7 +5932,7 @@ static void copy_t2b(const p_copy_b2t *c) {
     void *mb; uint64_t mo;
     if (!mtl_addr(c->src, img * nz, &mb, &mo)) { RED_ONCE(31, "贴图→缓冲拷贝的目标不在内存池里"); return; }
     if (pjdv_is_promoted(c->tex,t)) {
-        PJDVCopySurface texture={.texture=t,.level=level,.slice=layer0,.region=pjdv_physical_region(c->r,1)};
+        PJDVCopySurface texture={.texture=t,.level=level,.slice=layer0,.region=pjdv_physical_region(c->r,pjdv_framebuffer_scale(c->tex,t.width,t.height))};
         PJDVCopySurface buffer={.buffer=(__bridge id<MTLBuffer>)mb,.offset=mo,.row=row,.region=c->r};
         if (!pjdv_copy_guest_pixels(texture,buffer,bpb)) MLOG("PJDV unsupported logical framebuffer copy, serial=%llu",(unsigned long long)c->tex->serial);
         return;
@@ -5839,7 +5968,7 @@ void mtl_read_texels(const tex_t *t, unsigned level, unsigned layer0, const NVNc
     id<MTLTexture> mt = tex_mtl(t);
     if (!mt) { memset(dst, 0, img * nz); return; }
     if(pjdv_is_promoted(t,mt)) {
-        NVNcopyRegion high=pjdv_physical_region(*r,1);
+        NVNcopyRegion high=pjdv_physical_region(*r,pjdv_framebuffer_scale(t,mt.width,mt.height));
         PJDVCopySurface from={.texture=mt,.region=high,.level=level,.slice=layer0};
         if(!pjdv_surface_valid(from,bpb) || bw!=1 || bh!=1 || row<wb) return;
         mtl_finish_gpu();
@@ -5882,7 +6011,7 @@ static void copy_b2t(const p_copy_b2t *c) {
     void *mb; uint64_t mo;
     if (!mtl_addr(c->src, img * nz, &mb, &mo)) { RED_ONCE(23, "缓冲→贴图拷贝的源不在内存池里"); return; }
     if (pjdv_is_promoted(c->tex,t)) {
-        PJDVCopySurface texture={.texture=t,.level=level,.slice=layer0,.region=pjdv_physical_region(c->r,1)};
+        PJDVCopySurface texture={.texture=t,.level=level,.slice=layer0,.region=pjdv_physical_region(c->r,pjdv_framebuffer_scale(c->tex,t.width,t.height))};
         PJDVCopySurface buffer={.buffer=(__bridge id<MTLBuffer>)mb,.offset=mo,.row=row,.region=c->r};
         if (!pjdv_copy_guest_pixels(buffer,texture,bpb)) MLOG("PJDV unsupported logical framebuffer copy, serial=%llu",(unsigned long long)c->tex->serial);
         return;
@@ -6056,6 +6185,7 @@ static int pjdv_copy_t2t_filtered(const p_copy_t2t *c,id<MTLTexture> s,id<MTLTex
     return 1;
 }
 
+#include "pjdv_scene_history_copy.inc"
 static void copy_t2t(const p_copy_t2t *c) {
     if (c->src) xv_check(c->src->serial, c->has_sv && c->sv.set_levels ? c->sv.base_level : 0, c->has_sv && c->sv.set_layers ? c->sv.min_layer : 0, "贴图拷贝源");
     rp_flush();   // 挂起的纯清除通道先落地（零源候选在通道结束时才进集合）；下面 blit() 本来也会结束通道 | Land the pending pure-clear render pass first (zero-source candidates only enter the set when the render pass ends); the blit() below would end the render pass anyway
@@ -6069,12 +6199,14 @@ static void copy_t2t(const p_copy_t2t *c) {
     id<MTLTexture> s = tex_mtl(c->src), d = tex_mtl(c->dst);
     PD("T src=%llu dst=%llu %dx%dx%d→%dx%dx%d flags=%#x", c->src->serial, c->dst->serial, c->sr.width, c->sr.height, c->sr.depth, c->dr.width, c->dr.height, c->dr.depth, c->flags);
     if (!s || !d) return;
+    if (pjdv_promotes_guest_framebuffer() && pjdv_copy_scene_history(c,s,d)) return;
     p_copy_t2t physicalCopy;
-    int highSrc=pjdv_is_promoted(c->src,s), highDst=pjdv_is_promoted(c->dst,d);
-    if(highSrc || highDst) {
+    double srcScale=pjdv_framebuffer_scale(c->src,s.width,s.height);
+    double dstScale=pjdv_framebuffer_scale(c->dst,d.width,d.height);
+    if(srcScale>1.0 || dstScale>1.0) {
         physicalCopy=*c;
-        physicalCopy.sr=pjdv_physical_region(c->sr,highSrc);
-        physicalCopy.dr=pjdv_physical_region(c->dr,highDst);
+        physicalCopy.sr=pjdv_physical_region(c->sr,srcScale);
+        physicalCopy.dr=pjdv_physical_region(c->dr,dstScale);
         if(c->sr.width==c->dr.width && c->sr.height==c->dr.height &&
            (physicalCopy.sr.width!=physicalCopy.dr.width || physicalCopy.sr.height!=physicalCopy.dr.height)) {
             int bw=0,bh=0,bpp=nvn_fmt_bpb(c->src->d.format,&bw,&bh);
@@ -6122,7 +6254,7 @@ static void copy_t2t(const p_copy_t2t *c) {
 // view with changed format: clear on a view of that format; partial region, partial channels, compressed / packaged textures (no render target usage): report a failure, to be implemented
 static void clear_tex(const p_clear_tex *c) {
     if (c->tex) zskip_del(c->tex->serial);
-    if (g_pjdv_internal1080 && c->tex && !c->r.xoffset && !c->r.yoffset && !c->r.zoffset &&
+    if (pjdv_promotes_guest_framebuffer() && c->tex && !c->r.xoffset && !c->r.yoffset && !c->r.zoffset &&
         c->r.width == 1280 && c->r.height == 720 && c->r.depth == 1 && (c->mask & 15) == 15)
         pjdv_prepare_internal_target(c->tex, 1);
     id<MTLTexture> t = tex_mtl(c->tex);
@@ -6225,6 +6357,36 @@ void mtl_rt_force_full(int n) { g_rt.force_full = n; }   // 宿主调：要换 3
 // source cadence reduces actual game submissions, not just drawable copies.
 #include "pjdv_fg_policy.h"
 static _Atomic int g_game_fg_mode;
+#include "chart120/note_clock.h"
+static _Atomic int g_note_display_active;
+static _Atomic uint64_t g_note_display_epoch = 1;
+extern id<MTLTexture> pjdv_note_replay_copy(uint64_t, uint64_t) __attribute__((weak_import));
+#include "chart120/pjdv_note_snapshot.h"
+extern int pjdv_note_snapshot_copy_for_frame(uint64_t, PJDVNoteSnapshot *) __attribute__((weak_import));
+extern void pjdv_note_snapshot_reset(void) __attribute__((weak_import));
+extern void pjdv_note_replay_reset(void) __attribute__((weak_import));
+extern int pjdv_note_quad_resolver_ready(void) __attribute__((weak_import));
+int pjdv_note_ui_supported(void) {
+#if TARGET_OS_SIMULATOR || !DM_NVN_M3
+    return 0;
+#endif
+    if (@available(macCatalyst 17.0, iOS 17.0, macOS 14.0, *)) {
+        return pjdv_note_replay_copy && pjdv_note_snapshot_copy_for_frame &&
+               pjdv_note_quad_resolver_ready && pjdv_note_quad_resolver_ready();
+    }
+    return 0;
+}
+void pjdv_set_note_ui_active(int active) {
+    if (atomic_exchange(&g_note_display_active, active != 0) != (active != 0)) {
+        atomic_fetch_add(&g_note_display_epoch, 1);
+        if (pjdv_note_snapshot_reset) pjdv_note_snapshot_reset();
+        if (pjdv_note_replay_reset) pjdv_note_replay_reset();
+    }
+}
+int pjdv_note_display_active(void) {
+    return atomic_load(&g_note_display_active) && pjdv_note_replay_copy != NULL &&
+           !atomic_load(&g_game_fg_mode);
+}
 static _Atomic int g_game_fg_previous_link;
 static void pjdv_game_fg_reset(void);
 int pjdv_game_frame_generation_mode(void){return atomic_load(&g_game_fg_mode);}
@@ -6465,7 +6627,7 @@ void mtl_exec(const uint8_t *p) {
                 // Do not continue a render pass opened only for a clear; one with fewer depth / stencil attachments can be continued (check the planes before drawing)
                 if (g_enc && g_enc_mode != 1 && !pend && R.has_rt && tbdr_on() && rt_same(&R.rt, r)) { g_rt_merged = 1; if (!g_rt_merge_n++) MLOG("同目标续用：首例 通道 %llu", g_stat_pass); PD("M %llu 同目标续用通道", g_stat_pass); R.rt = *r; break; }
                 rp_flush();
-                if(g_pjdv_internal1080) pjdv_prepare_framebuffer_group(r);
+                if(pjdv_promotes_guest_framebuffer()) pjdv_prepare_framebuffer_group(r);
                 R.rt = *r; R.has_rt = 1; break;
             }
             case OP_CLEAR_COLOR: {
@@ -6492,11 +6654,27 @@ void mtl_exec(const uint8_t *p) {
             case OP_BIND_UBO: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_SAMP: case OP_BIND_IMG: case OP_STENCIL:
             case OP_POLY_OFFSET: case OP_VIEWPORTS: case OP_DEPTH_RANGE: case OP_BLEND_COLOR: case OP_COPY_STRIDE: case OP_COPY_IMAGE_STRIDE: case OP_DEPTH_CLAMP: case OP_PRIMITIVE_RESTART:
                 state_op(h.op, a); break;
-            case OP_COPY_B2T: copy_b2t(a); break;
+            case OP_COPY_B2T: copy_b2t(a);
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+                {const p_copy_b2t *copy=a;if(copy->tex)pjInvalidate(atomic_load(&g_cur_frame),copy->tex->serial); }
+#endif
+                break;
             case OP_COPY_T2B: copy_t2b(a); break;
-            case OP_COPY_T2T: copy_t2t(a); break;
-            case OP_CLEAR_TEX: clear_tex(a); break;
-            case OP_DISPATCH: dispatch(a); break;
+            case OP_COPY_T2T: copy_t2t(a);
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+                {const p_copy_t2t *copy=a;if(copy->dst)pjInvalidate(atomic_load(&g_cur_frame),copy->dst->serial); }
+#endif
+                break;
+            case OP_CLEAR_TEX: clear_tex(a);
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+                {const p_clear_tex *copy=a;if(copy->tex)pjInvalidate(atomic_load(&g_cur_frame),copy->tex->serial); }
+#endif
+                break;
+            case OP_DISPATCH: dispatch(a);
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+                pjInvalidate(atomic_load(&g_cur_frame),0); // A later compute writer has unproven output targets.
+#endif
+                break;
             case OP_BARRIER: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: break;
             default: break;
         }
@@ -7038,6 +7216,149 @@ static void present_complete_slot(int slot, uint64_t ticket) {
     pthread_mutex_unlock(&g_pq_mu);
 }
 
+// Optional hardware-presented timestamp diagnostics for the development build.
+#include "chart120/chart_config.h"
+#if PJDV_NOTE_GEOMETRY_QA
+#include "chart120/actual_timing.inc"
+static _Atomic unsigned g_note_source_presented, g_note_half_presented;
+static void pjdv_note_presented(uint64_t frame, double time, bool half) {
+    pjdv_note_trace_time(frame,time,half);
+    unsigned index = atomic_fetch_add(half ? &g_note_half_presented : &g_note_source_presented, 1);
+    if (index < 12 || index % 120 == 0)
+        MLOG("PJDV note UI actual kind=%s source=%llu t=%.6f count=%u", half?"half":"native",
+             (unsigned long long)frame, time, index+1);
+}
+#endif
+static int present_surface(id<MTLTexture> src, double period, uint64_t frame, uint64_t ticket,
+                           const int crop[4], id<CAMetalDrawable> supplied, double target_ts,
+                           uint64_t sourceFence, bool secondary) {
+    CAMetalLayer *layer = (__bridge CAMetalLayer *)front_metal_layer();
+    if (!layer) return 0;
+    static int colorDiag=-1,colorLogged;
+    if(colorDiag<0){const char *e=getenv("PJDV_COLOR_DIAG");colorDiag=e && !strcmp(e,"1");}
+    if(colorDiag && !colorLogged){
+        colorLogged=1;CFStringRef name=layer.colorspace?CGColorSpaceCopyName(layer.colorspace):NULL;
+        MLOG("PJDV color output: sourceFmt=%lu layerFmt=%lu colorspace=%s source=%lux%lu output=%.0fx%.0f; MetalFX capability logged separately",
+            (unsigned long)src.pixelFormat,(unsigned long)layer.pixelFormat,
+            name?[(__bridge NSString *)name UTF8String]:"nil/unspecified",(unsigned long)src.width,(unsigned long)src.height,
+            layer.drawableSize.width,layer.drawableSize.height);
+        if(name)CFRelease(name);
+    }
+#if !DM_NVN_M3
+    if (g_present_layer_resident != layer) { [g_q4 addResidencySet:layer.residencySet]; g_present_layer_resident = layer; }
+#endif
+#if TARGET_OS_OSX
+    if (!layer.displaySyncEnabled) layer.displaySyncEnabled = YES;   // 窗口模式按显示器垂直同步，防撕裂 | Windowed mode follows the display's vsync to prevent tearing
+#endif
+    present_pipeline(layer.pixelFormat);   // 和原路径一样，首帧编管线在取drawable之前 | Same as the original path: the first frame compiles the pipeline before taking the drawable
+    if (!secondary && g_grab_cb) grab_present(src, crop, layer.drawableSize);   // 整窗截图要的游戏画面（不加锁先看一眼，真取在函数里加锁） | Game picture needed by the whole-window screenshot (peek without the lock first; the real take locks inside the function)
+    uint64_t dt0 = now_ns();
+    id<CAMetalDrawable> dr = supplied ? supplied : [layer nextDrawable];
+    if (!supplied) g_drawable_ns += now_ns() - dt0;
+    if (!dr) return 0;
+    if(!secondary && pjdv_game_fg_present(src,crop,dr,frame,ticket,sourceFence))return 1;
+    int alloc_i = (int)(ticket % 3);
+    PJDVHDRScene *hdrFrame=secondary ? nil : pjdv_hdr_scene(frame);
+    if (secondary) {
+        pthread_mutex_lock(&g_pq_mu);
+        for (alloc_i=0; alloc_i<3 && g_present_slot_busy[alloc_i]; ++alloc_i) {}
+        if (alloc_i<3) g_present_slot_busy[alloc_i]=1;
+        pthread_mutex_unlock(&g_pq_mu);
+        if (alloc_i==3) return 0;
+    } else { present_acquire_slot(alloc_i); }
+#if DM_NVN_M3
+    CBUF cb = [g_q commandBuffer];   // 老接口：交画面记在命令缓冲上（presentDrawable），这一帧的绘制做完才上屏 | older API: presentation is recorded on the command buffer (presentDrawable), so the frame reaches the screen only after its drawing is done
+    if (!cb) { present_cancel_slot(alloc_i); return 0; }
+    id<MTLTexture> upscaled=pjdv_spatial_encode(cb,src,dr.texture,crop,alloc_i);
+    id<MTLTexture> mapped=pjdv_hdr_encode(cb,upscaled ?: src,dr.texture,upscaled?NULL:crop,alloc_i,hdrFrame);
+    if (!present_encode_m4(cb, mapped ?: upscaled ?: src, dr.texture, mapped || upscaled ? NULL : crop, alloc_i)) {
+        present_cancel_slot(alloc_i);
+        return 0;
+    }
+    NSDictionary *fxCapture=secondary ? nil : pjdv_fx_capture_encode(cb,src,upscaled,mapped,dr.texture,crop,frame,alloc_i);
+#else
+    [g_present_alloc4[alloc_i] reset];
+    [g_q4 waitForDrawable:dr];
+    CBUF cb = g_present_cb[alloc_i];
+    [cb beginCommandBufferWithAllocator:g_present_alloc4[alloc_i]];
+    id<MTLTexture> upscaled=pjdv_spatial_encode(cb,src,dr.texture,crop,alloc_i);
+    id<MTLTexture> mapped=pjdv_hdr_encode(cb,upscaled ?: src,dr.texture,upscaled?NULL:crop,alloc_i,hdrFrame);
+    if (!present_encode_m4(cb, mapped ?: upscaled ?: src, dr.texture, mapped || upscaled ? NULL : crop, alloc_i)) {
+        [cb endCommandBuffer]; [g_q4 signalDrawable:dr];
+        present_cancel_slot(alloc_i);
+        return 0;
+    }
+    NSDictionary *fxCapture=secondary ? nil : pjdv_fx_capture_encode(cb,src,upscaled,mapped,dr.texture,crop,frame,alloc_i);
+    [cb endCommandBuffer];
+#endif
+#if !DM_NVN_M3
+    MTL4CommitOptions *o = [MTL4CommitOptions new];
+#endif
+    id<MTLBuffer> hdrStats=dr.texture.pixelFormat==MTLPixelFormatRGBA16Float?g_pjdv_hdr_stats[alloc_i]:nil;
+    id<MTLTexture> heldReplayTexture=secondary ? src : nil;
+    [FB_ON(o, cb) FB_SEL:^(FB_ARG f) {
+        if (heldReplayTexture && f.error) pjdv_set_note_ui_active(0);
+        if (!secondary) pjdv_hdr_complete(hdrFrame,hdrStats,frame,!f.error);
+        pjdv_fx_capture_complete(fxCapture,!f.error);
+        if (f.error) MLOG("【红】上屏命令缓冲错误：%s", f.error.description.UTF8String);
+#if TARGET_OS_SIMULATOR && DM_NVN_M3
+        if(f.status==MTLCommandBufferStatusCompleted){extern void pjdv_frame_presented(double);pjdv_frame_presented(f.GPUEndTime>0?f.GPUEndTime:CACurrentMediaTime());}
+#endif
+        present_complete_slot(alloc_i, ticket);
+    }];
+#if !DM_NVN_M3
+    CBUF buffers[] = {cb};
+#endif
+    pthread_mutex_lock(&g_pq_mu); g_pq_inflight++; pthread_mutex_unlock(&g_pq_mu);
+#if !DM_NVN_M3
+    [g_q4 commit:buffers count:1 options:o];
+#endif
+    if (!secondary && target_ts > 0) {
+        static double leads[300], e2e[300];   // e2e：游戏入队 → 系统预定上屏（含在队列里等节拍回调的时间），输入延迟里我们这一侧能读到的全程 | e2e: game enqueue -> system-scheduled present (including the time waiting in the queue for the display-link callback), the full span of input latency that our side can read
+        static uint64_t lead_n;
+        leads[lead_n % 300] = (target_ts - CACurrentMediaTime()) * 1000.0; e2e[lead_n % 300] = g_link_it_tin > 0 ? (target_ts - g_link_it_tin) * 1000.0 : 0;
+        lead_n++;
+        if (lead_n % 300 == 0) {
+            double a[300]; memcpy(a, leads, sizeof a);
+            for (int i = 1; i < 300; i++) { double v = a[i]; int j = i - 1; while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j--; } a[j + 1] = v; }
+            double b[300]; memcpy(b, e2e, sizeof b);
+            for (int i = 1; i < 300; i++) { double v = b[i]; int j = i - 1; while (j >= 0 && b[j] > v) { b[j + 1] = b[j]; j--; } b[j + 1] = v; }
+            MLOG("显示节拍 至 %llu：节拍 300、出图 %llu、空节拍 %llu、合并丢弃旧帧 %llu；提交领先目标上屏 p50 %.3f ms / 最小 %.3f ms；游戏入队到目标上屏 p50 %.3f ms / 最小 %.3f / 最大 %.3f ms",
+                 (unsigned long long)g_link_tick_n, (unsigned long long)g_present_n, (unsigned long long)(g_link_tick_n - g_present_n),
+                 (unsigned long long)g_link_dropped, a[149], a[0], b[149], b[0], b[299]);
+        }
+    }
+#if !DM_NVN_M3
+    [g_q4 signalDrawable:dr];
+#endif
+#if TARGET_OS_SIMULATOR   // iOS 模拟器 SDK 没有呈现时刻回调与最短显示时长（只作画面验收用，不计节拍） | The iOS simulator SDK has no presentation-time callback and no minimum display duration (used only for picture acceptance, display-link ticks are not counted)
+    (void)period; M3_PRESENT(cb, dr);
+#else
+    uint64_t pn = ticket;   // 按游戏出图序号（票号）记上屏时刻：hle 的上屏统计按「游戏第 n 次出图」取；显示节拍路径里实际出图次数 ≠ 游戏出图次数（旧帧会被合并丢弃） | Record the present time by the game's present sequence number (ticket number): hle's present statistics are taken by "the game's nth present"; in the display link path the actual present count != the game's present count (old frames get merged and dropped)
+    [dr addPresentedHandler:^(id<MTLDrawable> d) {   // 真实呈现时刻（屏幕上真正换上这一帧的时间，CACurrentMediaTime 基准） | Actual presentation time (the time this frame is really put on screen, CACurrentMediaTime base)
+        CFTimeInterval tt = d.presentedTime;
+        extern void pjdv_frame_presented(double);if(tt>0)pjdv_frame_presented(tt);
+        if (!secondary) record_present_time(pn, tt > 0 ? tt : -1);
+#if PJDV_NOTE_GEOMETRY_QA
+        if (pjdv_note_display_active() && tt > 0) pjdv_note_presented(frame, tt, secondary);
+#endif
+    }];
+    // 每张至少显示一个出图周期：GPU 完成时刻在 120 Hz 刷新边界附近抖动时，不再出现「25 ms + 8.33 ms」成对的顿挫
+    // Each frame is displayed for at least one present period: when the GPU completion time jitters around a 120 Hz refresh boundary, the paired "25 ms + 8.33 ms" stutter no longer appears
+#if DM_NVN_M3
+    if (target_ts <= 0 && period > 0) [cb presentDrawable:dr afterMinimumDuration:period]; else [cb presentDrawable:dr];
+#else
+    if (target_ts > 0) [dr present];
+    else if (period > 0) [dr presentAfterMinimumDuration:period]; else [dr present];
+#endif
+#endif
+#if DM_NVN_M3
+    [cb commit];
+#endif
+    (void)frame;
+    return 1;
+}
+
 static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t ticket, const int crop[4], id<CAMetalDrawable> supplied, double target_ts, uint64_t sourceFence) {
     if (g_present_stall_ns) { struct timespec ts = {0, (long)g_present_stall_ns}; nanosleep(&ts, NULL); }
     g_present_n++;
@@ -7054,12 +7375,13 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
     id<MTLTexture> src = tex_mtl(t);
     if (!src) { RED_ONCE(8, "出图贴图建不出 MTLTexture"); return 0; }
     int physicalCrop[4];
-    if (crop && (crop[2] || crop[3]) && pjdv_is_promoted(t, src)) {
+    const double cropScale=pjdv_framebuffer_scale(t,src.width,src.height);
+    if (crop && (crop[2] || crop[3]) && cropScale>1.0) {
         // NVN window crops are in guest pixels; retain a full-size MetalFX
         // input or the correct subrectangle when a guest sets a partial crop.
         for (int i = 0; i < 2; i++) {
-            physicalCrop[i] = (int)pjdv_raster_edge(crop[i], 1);
-            physicalCrop[2+i] = (int)(pjdv_raster_edge((long)crop[i]+crop[2+i], 1)-physicalCrop[i]);
+            physicalCrop[i] = (int)lround(crop[i]*cropScale);
+            physicalCrop[2+i] = (int)(lround(((long)crop[i]+crop[2+i])*cropScale)-physicalCrop[i]);
         }
         crop = physicalCrop;
     }
@@ -7103,120 +7425,7 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
     pthread_mutex_unlock(&g_shotq_mu);
 
     if (g_burst_left > 0) burst_grab(src);   // 测试：连拍 | test: burst capture
-    CAMetalLayer *layer = (__bridge CAMetalLayer *)front_metal_layer();
-    if (!layer) return 0;
-    static int colorDiag=-1,colorLogged;
-    if(colorDiag<0){const char *e=getenv("PJDV_COLOR_DIAG");colorDiag=e && !strcmp(e,"1");}
-    if(colorDiag && !colorLogged){
-        colorLogged=1;CFStringRef name=layer.colorspace?CGColorSpaceCopyName(layer.colorspace):NULL;
-        MLOG("PJDV color output: sourceFmt=%lu layerFmt=%lu colorspace=%s source=%lux%lu output=%.0fx%.0f; MetalFX capability logged separately",
-            (unsigned long)src.pixelFormat,(unsigned long)layer.pixelFormat,
-            name?[(__bridge NSString *)name UTF8String]:"nil/unspecified",(unsigned long)src.width,(unsigned long)src.height,
-            layer.drawableSize.width,layer.drawableSize.height);
-        if(name)CFRelease(name);
-    }
-#if !DM_NVN_M3
-    if (g_present_layer_resident != layer) { [g_q4 addResidencySet:layer.residencySet]; g_present_layer_resident = layer; }
-#endif
-#if TARGET_OS_OSX
-    if (!layer.displaySyncEnabled) layer.displaySyncEnabled = YES;   // 窗口模式按显示器垂直同步，防撕裂 | Windowed mode follows the display's vsync to prevent tearing
-#endif
-    present_pipeline(layer.pixelFormat);   // 和原路径一样，首帧编管线在取drawable之前 | Same as the original path: the first frame compiles the pipeline before taking the drawable
-    if (g_grab_cb) grab_present(src, crop, layer.drawableSize);   // 整窗截图要的游戏画面（不加锁先看一眼，真取在函数里加锁） | Game picture needed by the whole-window screenshot (peek without the lock first; the real take locks inside the function)
-    uint64_t dt0 = now_ns();
-    id<CAMetalDrawable> dr = supplied ? supplied : [layer nextDrawable];
-    if (!supplied) g_drawable_ns += now_ns() - dt0;
-    if (!dr) return 0;
-    if(pjdv_game_fg_present(src,crop,dr,frame,ticket,sourceFence))return 1;
-    int alloc_i = (int)(ticket % 3);
-    PJDVHDRScene *hdrFrame=pjdv_hdr_scene(frame);
-    present_acquire_slot(alloc_i);
-#if DM_NVN_M3
-    CBUF cb = [g_q commandBuffer];   // 老接口：交画面记在命令缓冲上（presentDrawable），这一帧的绘制做完才上屏 | older API: presentation is recorded on the command buffer (presentDrawable), so the frame reaches the screen only after its drawing is done
-    if (!cb) { present_cancel_slot(alloc_i); return 0; }
-    id<MTLTexture> upscaled=pjdv_spatial_encode(cb,src,dr.texture,crop,alloc_i);
-    id<MTLTexture> mapped=pjdv_hdr_encode(cb,upscaled ?: src,dr.texture,upscaled?NULL:crop,alloc_i,hdrFrame);
-    if (!present_encode_m4(cb, mapped ?: upscaled ?: src, dr.texture, mapped || upscaled ? NULL : crop, alloc_i)) {
-        present_cancel_slot(alloc_i);
-        return 0;
-    }
-    NSDictionary *fxCapture=pjdv_fx_capture_encode(cb,src,upscaled,mapped,dr.texture,crop,frame,alloc_i);
-#else
-    [g_present_alloc4[alloc_i] reset];
-    [g_q4 waitForDrawable:dr];
-    CBUF cb = g_present_cb[alloc_i];
-    [cb beginCommandBufferWithAllocator:g_present_alloc4[alloc_i]];
-    id<MTLTexture> upscaled=pjdv_spatial_encode(cb,src,dr.texture,crop,alloc_i);
-    id<MTLTexture> mapped=pjdv_hdr_encode(cb,upscaled ?: src,dr.texture,upscaled?NULL:crop,alloc_i,hdrFrame);
-    if (!present_encode_m4(cb, mapped ?: upscaled ?: src, dr.texture, mapped || upscaled ? NULL : crop, alloc_i)) {
-        [cb endCommandBuffer]; [g_q4 signalDrawable:dr];
-        present_cancel_slot(alloc_i);
-        return 0;
-    }
-    NSDictionary *fxCapture=pjdv_fx_capture_encode(cb,src,upscaled,mapped,dr.texture,crop,frame,alloc_i);
-    [cb endCommandBuffer];
-#endif
-#if !DM_NVN_M3
-    MTL4CommitOptions *o = [MTL4CommitOptions new];
-#endif
-    id<MTLBuffer> hdrStats=dr.texture.pixelFormat==MTLPixelFormatRGBA16Float?g_pjdv_hdr_stats[alloc_i]:nil;
-    [FB_ON(o, cb) FB_SEL:^(FB_ARG f) {
-        pjdv_hdr_complete(hdrFrame,hdrStats,frame,!f.error);
-        pjdv_fx_capture_complete(fxCapture,!f.error);
-        if (f.error) MLOG("【红】上屏命令缓冲错误：%s", f.error.description.UTF8String);
-#if TARGET_OS_SIMULATOR && DM_NVN_M3
-        if(f.status==MTLCommandBufferStatusCompleted){extern void pjdv_frame_presented(double);pjdv_frame_presented(f.GPUEndTime>0?f.GPUEndTime:CACurrentMediaTime());}
-#endif
-        present_complete_slot(alloc_i, ticket);
-    }];
-#if !DM_NVN_M3
-    CBUF buffers[] = {cb};
-#endif
-    pthread_mutex_lock(&g_pq_mu); g_pq_inflight++; pthread_mutex_unlock(&g_pq_mu);
-#if !DM_NVN_M3
-    [g_q4 commit:buffers count:1 options:o];
-#endif
-    if (target_ts > 0) {
-        static double leads[300], e2e[300];   // e2e：游戏入队 → 系统预定上屏（含在队列里等节拍回调的时间），输入延迟里我们这一侧能读到的全程 | e2e: game enqueue -> system-scheduled present (including the time waiting in the queue for the display-link callback), the full span of input latency that our side can read
-        static uint64_t lead_n;
-        leads[lead_n % 300] = (target_ts - CACurrentMediaTime()) * 1000.0; e2e[lead_n % 300] = g_link_it_tin > 0 ? (target_ts - g_link_it_tin) * 1000.0 : 0;
-        lead_n++;
-        if (lead_n % 300 == 0) {
-            double a[300]; memcpy(a, leads, sizeof a);
-            for (int i = 1; i < 300; i++) { double v = a[i]; int j = i - 1; while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j--; } a[j + 1] = v; }
-            double b[300]; memcpy(b, e2e, sizeof b);
-            for (int i = 1; i < 300; i++) { double v = b[i]; int j = i - 1; while (j >= 0 && b[j] > v) { b[j + 1] = b[j]; j--; } b[j + 1] = v; }
-            MLOG("显示节拍 至 %llu：节拍 300、出图 %llu、空节拍 %llu、合并丢弃旧帧 %llu；提交领先目标上屏 p50 %.3f ms / 最小 %.3f ms；游戏入队到目标上屏 p50 %.3f ms / 最小 %.3f / 最大 %.3f ms",
-                 (unsigned long long)g_link_tick_n, (unsigned long long)g_present_n, (unsigned long long)(g_link_tick_n - g_present_n),
-                 (unsigned long long)g_link_dropped, a[149], a[0], b[149], b[0], b[299]);
-        }
-    }
-#if !DM_NVN_M3
-    [g_q4 signalDrawable:dr];
-#endif
-#if TARGET_OS_SIMULATOR   // iOS 模拟器 SDK 没有呈现时刻回调与最短显示时长（只作画面验收用，不计节拍） | The iOS simulator SDK has no presentation-time callback and no minimum display duration (used only for picture acceptance, display-link ticks are not counted)
-    (void)period; M3_PRESENT(cb, dr);
-#else
-    uint64_t pn = ticket;   // 按游戏出图序号（票号）记上屏时刻：hle 的上屏统计按「游戏第 n 次出图」取；显示节拍路径里实际出图次数 ≠ 游戏出图次数（旧帧会被合并丢弃） | Record the present time by the game's present sequence number (ticket number): hle's present statistics are taken by "the game's nth present"; in the display link path the actual present count != the game's present count (old frames get merged and dropped)
-    [dr addPresentedHandler:^(id<MTLDrawable> d) {   // 真实呈现时刻（屏幕上真正换上这一帧的时间，CACurrentMediaTime 基准） | Actual presentation time (the time this frame is really put on screen, CACurrentMediaTime base)
-        CFTimeInterval tt = d.presentedTime;
-        extern void pjdv_frame_presented(double);if(tt>0)pjdv_frame_presented(tt);
-        record_present_time(pn, tt > 0 ? tt : -1);
-    }];
-    // 每张至少显示一个出图周期：GPU 完成时刻在 120 Hz 刷新边界附近抖动时，不再出现「25 ms + 8.33 ms」成对的顿挫
-    // Each frame is displayed for at least one present period: when the GPU completion time jitters around a 120 Hz refresh boundary, the paired "25 ms + 8.33 ms" stutter no longer appears
-#if DM_NVN_M3
-    if (target_ts <= 0 && period > 0) [cb presentDrawable:dr afterMinimumDuration:period]; else [cb presentDrawable:dr];
-#else
-    if (target_ts > 0) [dr present];
-    else if (period > 0) [dr presentAfterMinimumDuration:period]; else [dr present];
-#endif
-#endif
-#if DM_NVN_M3
-    [cb commit];
-#endif
-    (void)frame;
-    return 1;
+    return present_surface(src,period,frame,ticket,crop,supplied,target_ts,sourceFence,false);
 }
 // ---------- 出图线程 ----------
 // NVN 语义：QueuePresentTexture 只把出图排进队列、立即返回（游戏常持锁调用它；iOS 真机：在里面同步等 nextDrawable
@@ -7267,10 +7476,25 @@ __attribute__((weak)) uint64_t dm_focus_in_since(void) { return 0; }
     g_link_tick_n++;
     pthread_cond_broadcast(&g_link_cv);
     pthread_mutex_unlock(&g_link_mu);
+    static PJDVNoteClock noteClock;
+    static uint64_t noteSerial, noteFence;
+    static int noteCrop[4];
     int pendingFG; @autoreleasepool { pendingFG=pjdv_game_fg_pending(update.drawable); }
     if(pendingFG)return;
     pthread_mutex_lock(&g_pq_mu);
-    if (!g_dm_present_link || g_pq_read == g_pq_in) { pthread_mutex_unlock(&g_pq_mu); return; }
+    bool sourceWaiting = g_pq_read != g_pq_in;
+    bool active = pjdv_note_display_active();
+    bool secondary = pjdv_note_clock_take(&noteClock, atomic_load(&g_note_display_epoch),
+                                            update.targetPresentationTimestamp, sourceWaiting);
+    if ((!g_dm_present_link && !active) || !sourceWaiting) {
+        pthread_mutex_unlock(&g_pq_mu);
+        if (secondary && active && update.drawable.texture.pixelFormat != MTLPixelFormatRGBA16Float) {
+            id<MTLTexture> texture = pjdv_note_replay_copy(noteClock.frame, noteSerial);
+            if (texture) present_surface(texture,0,noteClock.frame,0,noteCrop,update.drawable,
+                                         update.targetPresentationTimestamp,noteFence,true);
+        }
+        return;
+    }
     uint64_t first = g_pq_read + 1, ticket = g_pq_in;
     pq_item it = g_pq[(g_pq_in - 1) % PQ]; g_link_it_tin = it.t_in;
     g_pq_read = g_pq_in;
@@ -7280,6 +7504,23 @@ __attribute__((weak)) uint64_t dm_focus_in_since(void) { return 0; }
     pthread_mutex_unlock(&g_pq_mu);
     int submitted;
     @autoreleasepool { submitted = present_now(&it.t, it.period, it.frame, ticket, it.crop, update.drawable, update.targetPresentationTimestamp,it.sourceFence); }
+    if (submitted && active) {
+        noteSerial=it.t.serial;
+        noteFence=it.sourceFence;
+        memcpy(noteCrop,it.crop,sizeof noteCrop);
+        // The secondary immutable texture has the same physical extent as the
+        // native swapchain attachment. Convert an explicit logical crop once.
+        if (noteCrop[2]>0 && noteCrop[3]>0) {
+            id<MTLTexture> original=tex_mtl(&it.t);
+            double scale=pjdv_framebuffer_scale(&it.t,original.width,original.height);
+            for (int i=0;i<2;i++) {
+                int start=(int)lround(noteCrop[i]*scale);
+                int end=(int)lround(((long)noteCrop[i]+noteCrop[i+2])*scale);
+                noteCrop[i]=start; noteCrop[i+2]=end-start;
+            }
+        }
+        pjdv_note_clock_arm(&noteClock,it.frame,atomic_load(&g_note_display_epoch),update.targetPresentationTimestamp);
+    }
     if (!submitted) {
         pthread_mutex_lock(&g_pq_mu);
         if (ticket > g_pq_done) g_pq_done = ticket;
@@ -7374,7 +7615,7 @@ static void link_sync(void) {
         if (pjdv_test_macos11_api()) { g_dm_present_link = 0; return; }
         int fg = pjdv_game_frame_generation_mode();
         if (fg) g_dm_present_link = pjdv_fg_link_mode(fg);
-        int want = g_dm_present_link;
+        int want = pjdv_note_display_active() ? 2 : g_dm_present_link;
         if (want < 0 || want > 2) {
             pthread_mutex_lock(&g_pq_mu);
             g_dm_present_link = g_link_mode == 3 ? 1 : g_link_mode;
@@ -7439,7 +7680,7 @@ void mtl_link_pause(int on);
 // The short period when the front end goes to the background and waits for the game to save: presents are dropped directly (the display link does not call back in the background, enqueueing would block the game thread; nobody sees the picture anyway).
 // When turned on, also clear the frames already queued: the system first stops the display-link callback and only afterwards notifies about going to the background, and in that gap the game has already filled the swapchain and is stuck at "before acquiring the next texture, wait for its previous present to be processed"
 // (hle_nvn.c nvnWindowAcquireTexture -> mtl_present_wait). Without clearing, the game cannot advance a single tick during those 2.5 seconds of waiting for the save, and the save is not written (the same pattern three times in player logs: 3 frames queued, 0 submits)
-void mtl_present_discard(int on) { if(on)pjdv_game_fg_reset(); atomic_store(&g_present_discard, on != 0); if (on) present_drop_for_suspend(); }
+void mtl_present_discard(int on) { if(on){atomic_fetch_add(&g_note_display_epoch,1);if(pjdv_note_snapshot_reset)pjdv_note_snapshot_reset();if(pjdv_note_replay_reset)pjdv_note_replay_reset();pjdv_game_fg_reset();} atomic_store(&g_present_discard, on != 0); if (on) present_drop_for_suspend(); }
 uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
     if (atomic_load(&g_present_discard)) return 0;   // 票号 0 = 没有待完成的上屏，取交换链贴图处不等 | Ticket number 0 = no pending present; the swapchain texture acquire does not wait
     if (t) { xv_check(t->serial, 0, 0, "出图"); if (g_xv_npresent < 128) g_xv_present[g_xv_npresent++] = t->serial; }
@@ -7516,7 +7757,7 @@ void mtl_link_pause(int on) {
     }
 }
 int mtl_link_wait_tick(uint64_t timeout_ns) {
-    if (!mtl_link_active()) return 0;
+    if (!mtl_link_active() || pjdv_note_display_active()) return 0;
     // ProMotion may reduce callbacks below 120Hz. Mode 2 uses the original
     // 60Hz NVN source pacer, not a fixed two-display-tick wait (which would
     // accidentally throttle the game to 30Hz when the display delivers 60Hz).
@@ -7597,6 +7838,9 @@ int pjdv_metal_session_end(void) {
     lp=NULL;lser=lgen=0;lpr=nil;
     for(int i=0;i<g_ntreg;i++)if(g_treg[i].view){CFRelease(g_treg[i].view);g_treg[i].view=NULL;}
     free(g_treg);g_treg=NULL;g_ntreg=0;pjdv_glyph_dynamic_end();pjdv_glyph_session_end();
+#if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+    pjdv_note_replay_reset();
+#endif
     for(int i=0;i<g_nsreg;i++)if(g_sview[i])CFRelease(g_sview[i]);
     free(g_sreg);free(g_sreg_ok);free(g_sview);free(g_srid);
     g_sreg=NULL;g_sreg_ok=NULL;g_sview=NULL;g_srid=NULL;g_nsreg=0;
@@ -7633,6 +7877,7 @@ int pjdv_metal_session_end(void) {
     g_pjdv_input_readbacks=nil;g_bloomq_view=nil;g_prefetched_drawable=nil;
     g_grab_cb=nil;g_nshotq=0;
     memset(&R,0,sizeof R);state_reset();memset(&g_pass,0,sizeof g_pass);args_dirty_all();
+    g_pjdv_scene_history=(PJDVSceneHistory){0};
     g_pp_prog=NULL;g_pp_rt=NULL;g_rtx_n=g_drx_n=0;g_npend=g_pend_over=0;g_npost=0;
     memset(g_pp_slot,0,sizeof g_pp_slot);defer_reset();zskip_clear();
 #ifdef NVN_RT_RANGE_TEST

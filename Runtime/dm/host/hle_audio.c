@@ -25,11 +25,13 @@ enum { FMT_PCM16 = 2, STATE_STARTED = 0, STATE_STOPPED = 1, RATE = 48000 };
 typedef struct { void *ptr; uint64_t cap, size; } gbuf;     // 写进客体 AudioOutBuffer 的前 24 字节 | The first 24 bytes written into the guest AudioOutBuffer
 #define QMAX 64
 #define RELMAX QMAX                    // 已释放最多 = 在途缓冲数（游戏收回缓冲才能再追加），与待播同上限 | Released max = number of in-flight buffers (the game must take a buffer back before it can append again), same limit as pending
+typedef enum { SINK_STOPPED, SINK_HARDWARE, SINK_SILENT } audio_sink;
 typedef struct {
     pthread_mutex_t m;
+    audio_sink sink; // Active buffer consumer, guarded by g_aos_lock.
     void *event;                       // 客体 SystemEvent：有缓冲被释放就触发 | Guest SystemEvent: signaled whenever a buffer is released
     int ch;
-    _Atomic int state;
+    _Atomic int state, pulling;
     gbuf *q[QMAX]; _Atomic uint32_t q_head, q_tail;       // 待播：游戏侧写，出声端读 | Pending: written by the game side, read by the output side
     gbuf *rel[RELMAX]; _Atomic uint32_t rel_head, rel_tail; // 已释放：出声端写，游戏侧读 | Released: written by the output side, read by the game side
     _Atomic uint64_t played_bytes;
@@ -59,8 +61,11 @@ static void *event_notify(void *p) {
     aout *a = p;
     for (;;) {
         dispatch_semaphore_wait(a->notify_sem, DISPATCH_TIME_FOREVER);
-        if (atomic_exchange_explicit(&a->notify_pending, 0, memory_order_acq_rel) && a->event)
-            hle_signal_system_event(a->event);
+        if (atomic_exchange_explicit(&a->notify_pending, 0, memory_order_acq_rel)) {
+            pthread_mutex_lock(&a->m);
+            if (a->event) hle_signal_system_event(a->event);
+            pthread_mutex_unlock(&a->m);
+        }
         atomic_store_explicit(&a->notify_armed, 0, memory_order_release);
         if (!atomic_load_explicit(&a->notify_run, memory_order_acquire)) break;
         if (atomic_load_explicit(&a->notify_pending, memory_order_acquire) &&
@@ -73,6 +78,13 @@ static void *event_notify(void *p) {
 // 从待播队列取 n 字节交给出声端；整块播完就挪到已释放并通知普通线程。
 // Take n bytes from the pending queue and hand them to the output side; once a whole block has played, move it to released and notify the ordinary thread.
 static void pull(aout *a, uint8_t *dst, uint64_t n) {
+    // Publish the cursor and ring writes across a handoff from CoreAudio to the
+    // silent sink (and back). A late callback must never wait on the new one.
+    int idle = 0;
+    if (!atomic_compare_exchange_strong_explicit(&a->pulling, &idle, 1, memory_order_acquire, memory_order_relaxed)) {
+        memset(dst, 0, n);
+        return;
+    }
     int released = 0;
     uint32_t qh = atomic_load_explicit(&a->q_head, memory_order_relaxed);
     while (n) {
@@ -94,6 +106,7 @@ static void pull(aout *a, uint8_t *dst, uint64_t n) {
         }
     }
     if (released) notify_release(a);
+    atomic_store_explicit(&a->pulling, 0, memory_order_release);
 }
 
 static _Atomic uint64_t g_render_calls;   // 声卡回调累计（生命周期验证：恢复后须继续增长） | Cumulative sound card callbacks (lifecycle verification: must keep growing after resume)
@@ -135,6 +148,33 @@ static void *null_sink(void *p) {
     }
     return NULL;
 }
+// Called with g_aos_lock held. Only one sink may consume the SPSC ring.
+static void set_audio_sink(aout *a, audio_sink desired) {
+    if (a->sink == desired) return;
+    if (a->sink == SINK_HARDWARE) {
+        OSStatus status = AudioOutputUnitStop(a->au);
+        if (status) {
+            LOG("AudioUnit stop returned %d, deferring sink handoff", (int)status);
+            return;
+        }
+    } else if (a->sink == SINK_SILENT) {
+        atomic_store_explicit(&a->null_run, 0, memory_order_release);
+        pthread_join(a->null_th, NULL);
+    }
+    a->sink = SINK_STOPPED;
+    if (desired == SINK_STOPPED) return;
+    if (desired == SINK_HARDWARE) {
+        OSStatus status = AudioOutputUnitStart(a->au);
+        if (!status) {
+            a->sink = SINK_HARDWARE;
+            return;
+        }
+        LOG("AudioUnit is unavailable (%d), continuing with silent output", (int)status);
+    }
+    atomic_store_explicit(&a->null_run, 1, memory_order_release);
+    if (pthread_create(&a->null_th, NULL, null_sink, a)) die("Could not start the silent audio sink");
+    a->sink = SINK_SILENT;
+}
 static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : TARGET_OS_IPHONE; }
 
 // AudioOutParameter = { int32 sampleRate; uint16 channelCount; uint16 _r; ... }，0 = 系统默认（48 kHz / 2 声道）
@@ -154,6 +194,7 @@ HLE_FORCE("_ZN2nn5audio12OpenAudioOutEPNS0_8AudioOutEPNS_2os11SystemEventEPKcRKN
     aout *a = calloc(1, sizeof *a);
     pthread_mutex_init(&a->m, NULL); a->event = ev; a->ch = ch;
     atomic_init(&a->state, STATE_STOPPED);
+    atomic_init(&a->pulling, 0);
     atomic_init(&a->q_head, 0); atomic_init(&a->q_tail, 0);
     atomic_init(&a->rel_head, 0); atomic_init(&a->rel_tail, 0);
     atomic_init(&a->null_run, 0); atomic_init(&a->notify_run, 1);
@@ -161,14 +202,14 @@ HLE_FORCE("_ZN2nn5audio12OpenAudioOutEPNS0_8AudioOutEPNS_2os11SystemEventEPKcRKN
     a->notify_sem = dispatch_semaphore_create(0);
     pthread_create(&a->notify_th, NULL, event_notify, a);
     if (ev) hle_bind_system_event(ev, 1);   // 缓冲释放事件：客体线程上绑内核事件（自动清除），之后由音频线程触发 | Buffer release event: bind a kernel event on the guest thread (auto-clear), afterwards signaled by the audio thread
-    objmap_put(g, a);
+    if (real_audio()) au_open(a);
     pthread_mutex_lock(&g_aos_lock);
+    objmap_put(g, a);
     int slot = -1; for (int i = 0; i < AOMAX; i++) if (!g_aos[i]) { slot = i; break; }
     if (slot < 0) die("AudioOut 同时打开超过 %d 个", AOMAX);
     g_aos[slot] = a;g_ao_keys[slot]=g;
     pthread_mutex_unlock(&g_aos_lock);
     LOG("audio::OpenAudioOut %s 声道 %d %s", name ? name : "(默认)", ch, real_audio() ? "真出声" : "静音接收端");
-    if (real_audio()) au_open(a);
     return RES_OK;
 }
 HLE_FORCE("_ZN2nn5audio12OpenAudioOutEPNS0_8AudioOutEPKcRKNS0_17AudioOutParameterE", "M39 AudioOut overload without release event", Result, h_au_OpenSimple, void *g, const char *name, const uint8_t *param) {
@@ -186,30 +227,31 @@ HLE_FORCE("_ZN2nn5audio28GetAudioOutPlayedSampleCountEPKNS0_8AudioOutE", "Frames
     aout *a = ao(g); return atomic_load_explicit(&a->played_bytes, memory_order_relaxed)/(2u*a->ch);
 }
 HLE_FORCE("_ZN2nn5audio13StartAudioOutEPNS0_8AudioOutE", "开始播放", Result, h_au_Start, void *g) {
+    pthread_mutex_lock(&g_aos_lock);
     aout *a = ao(g);
-    pthread_mutex_lock(&a->m); int was = atomic_load_explicit(&a->state, memory_order_relaxed); atomic_store_explicit(&a->state, STATE_STARTED, memory_order_release); pthread_mutex_unlock(&a->m);
-    if (was == STATE_STARTED) return RES_OK;
-    if (a->au && !g_suspended) { if (AudioOutputUnitStart(a->au)) die("AudioUnit 启动失败"); }
-    else { atomic_store_explicit(&a->null_run, 1, memory_order_release); pthread_create(&a->null_th, NULL, null_sink, a); }
+    atomic_store_explicit(&a->state, STATE_STARTED, memory_order_release);
+    set_audio_sink(a, a->au && !g_suspended ? SINK_HARDWARE : SINK_SILENT);
+    pthread_mutex_unlock(&g_aos_lock);
     return RES_OK;
 }
 HLE_FORCE("_ZN2nn5audio12StopAudioOutEPNS0_8AudioOutE", "停止播放", void, h_au_Stop, void *g) {
+    pthread_mutex_lock(&g_aos_lock);
     aout *a = ao(g);
-    pthread_mutex_lock(&a->m); int was = atomic_load_explicit(&a->state, memory_order_relaxed); atomic_store_explicit(&a->state, STATE_STOPPED, memory_order_release); pthread_mutex_unlock(&a->m);
-    if (was != STATE_STARTED) return;
-    pthread_mutex_lock(&g_aos_lock); int susp = g_suspended; pthread_mutex_unlock(&g_aos_lock);
-    if (a->au && !susp) AudioOutputUnitStop(a->au);
-    else { atomic_store_explicit(&a->null_run, 0, memory_order_release); pthread_join(a->null_th, NULL); }   // 静音接收端（含暂停期间接手的） | Silent sink (including one that took over during suspension)
+    atomic_store_explicit(&a->state, STATE_STOPPED, memory_order_release);
+    set_audio_sink(a, SINK_STOPPED);
+    pthread_mutex_unlock(&g_aos_lock);
 }
 HLE_FORCE("_ZN2nn5audio13CloseAudioOutEPNS0_8AudioOutE", "关闭音频输出", void, h_au_Close, void *g) {
-    h_au_Stop(g);
-    aout *a = objmap_del(g);
+    pthread_mutex_lock(&g_aos_lock);
+    aout *a = ao(g);
+    atomic_store_explicit(&a->state, STATE_STOPPED, memory_order_release);
+    set_audio_sink(a, SINK_STOPPED);
+    objmap_del(g);
+    for (int i = 0; i < AOMAX; i++) if (g_aos[i] == a) {g_aos[i] = NULL;g_ao_keys[i]=NULL;}
+    pthread_mutex_unlock(&g_aos_lock);
     atomic_store_explicit(&a->notify_run, 0, memory_order_release);
     dispatch_semaphore_signal(a->notify_sem);
     pthread_join(a->notify_th, NULL);
-    pthread_mutex_lock(&g_aos_lock);
-    for (int i = 0; i < AOMAX; i++) if (g_aos[i] == a) {g_aos[i] = NULL;g_ao_keys[i]=NULL;}
-    pthread_mutex_unlock(&g_aos_lock);
     if (a->au) { AudioUnitUninitialize(a->au); AudioComponentInstanceDispose(a->au); }
     dispatch_release(a->notify_sem);
     pthread_mutex_destroy(&a->m); free(a);
@@ -224,14 +266,20 @@ HLE_FORCE("_ZN2nn5audio21SetAudioOutBufferInfoEPNS0_14AudioOutBufferEPvmm", "缓
 }
 HLE_FORCE("_ZN2nn5audio28GetAudioOutBufferDataPointerEPKNS0_14AudioOutBufferE", "缓冲数据指针", void *, h_au_BufPtr, const gbuf *b) { return b->ptr; }
 HLE_FORCE("_ZN2nn5audio25GetAudioOutBufferDataSizeEPKNS0_14AudioOutBufferE", "缓冲数据大小", uint64_t, h_au_BufSize, const gbuf *b) { return b->size; }
+static FILE *audio_dump;
+static pthread_once_t audio_dump_once = PTHREAD_ONCE_INIT;
+static void open_audio_dump(void) {
+    const char *path = getenv("DM_AUDIO_DUMP");
+    if (path && !(audio_dump = fopen(path, "wb"))) LOG("Cannot open DM_AUDIO_DUMP %s", path);
+}
 HLE_FORCE("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBufferE", "追加待播缓冲", unsigned, h_au_Append, void *g, gbuf *b) {
     aout *a = ao(g);
     // 诊断开关 DM_AUDIO_DUMP=<文件>：游戏追加的每块 PCM 原样续写（16 位、48 kHz、声道数见 OpenAudioOut 日志，常见 6）。判「某个音播没播」用：
     // 拿原版音频对它做互相关（一档掉落音就这么验的）。只在设了变量时打开文件，没设时这里只多一次已缓存的判断
     // Diagnostic switch DM_AUDIO_DUMP=<file>: every PCM block the game appends is written out as is (16-bit, 48 kHz, channel count per the OpenAudioOut log, usually 6). Used to judge "did a given sound play or not":
     // cross-correlate the original game's audio against it (this is how the tier-one drop sound was verified). The file is opened only when the variable is set; when unset this costs only one extra cached check
-    { static FILE *df; static int on = -1; if (on < 0) { const char *e = getenv("DM_AUDIO_DUMP"); on = e != NULL; if (on && !(df = fopen(e, "wb"))) LOG("【红】DM_AUDIO_DUMP 打不开 %s", e); }
-      if (df && b && b->ptr && b->size) fwrite(b->ptr, 1, (size_t)b->size, df); }
+    pthread_once(&audio_dump_once, open_audio_dump);
+    if (audio_dump && b && b->ptr && b->size) fwrite(b->ptr, 1, (size_t)b->size, audio_dump);
     pthread_mutex_lock(&a->m);
     uint32_t qt = atomic_load_explicit(&a->q_tail, memory_order_relaxed);
     uint32_t qh = atomic_load_explicit(&a->q_head, memory_order_acquire);
@@ -256,22 +304,11 @@ HLE_FORCE("_ZN2nn5audio25GetReleasedAudioOutBufferEPNS0_8AudioOutE", "取已播�
 // The front end calls with 1 on going to background / interruption began, and with 0 on returning to foreground / interruption ended (shouldResume).
 void dm_audio_suspend(int on) {
     pthread_mutex_lock(&g_aos_lock);
-    if (g_suspended != on) {
-        g_suspended = on; int failed = 0;
-        for (int i = 0; i < AOMAX; i++) {
-            aout *a = g_aos[i];
-            if (!a || !a->au || atomic_load_explicit(&a->state, memory_order_acquire) != STATE_STARTED) continue;
-            // 暂停期间改由静音接收端按实时消耗：否则缓冲不再释放，FMOD 输出线程永久等待、游戏音频节奏卡死（来电打断同理）
-            // While suspended the silent sink consumes in real time instead: otherwise buffers are no longer released, the FMOD output thread waits forever and the game's audio pacing stalls (same for an incoming call interruption)
-            if (on) { AudioOutputUnitStop(a->au); atomic_store_explicit(&a->null_run, 1, memory_order_release); pthread_create(&a->null_th, NULL, null_sink, a); }
-            else { atomic_store_explicit(&a->null_run, 0, memory_order_release); pthread_join(a->null_th, NULL);
-                   OSStatus st = AudioOutputUnitStart(a->au);
-                   if (st) {   // 会话还被别人占着（通话没挂就切回游戏、打断结束时人还在别的 App）：不致命，继续由静音接收端顶着，等下一次恢复再试 | The session is still held by someone else (switched back to the game with a call not yet hung up, or the user is still in another app when the interruption ends): not fatal, the silent sink keeps covering, and we retry at the next resume
-                       LOG("【红】AudioUnit 恢复失败（状态 %d）：保持静音接收端，等下次恢复重试", (int)st);
-                       atomic_store_explicit(&a->null_run, 1, memory_order_release); pthread_create(&a->null_th, NULL, null_sink, a); failed = 1; } }
-        }
-        if (failed) g_suspended = 1;   // 没恢复成：状态留在「暂停」，下次调 0 会再试 | Resume did not succeed: the state stays "suspended", and the next call with 0 will retry
-        LOG("audio %s", on ? "暂停（切后台 / 被打断）" : failed ? "恢复未成" : "恢复（回前台 / 打断结束）");
+    g_suspended = !!on;
+    for (int i = 0; i < AOMAX; i++) {
+        aout *a = g_aos[i];
+        if (a && a->au && atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED)
+            set_audio_sink(a, on ? SINK_SILENT : SINK_HARDWARE);
     }
     pthread_mutex_unlock(&g_aos_lock);
 }
@@ -331,5 +368,8 @@ HLE_FORCE("_ZN2nn5audio26RequestUpdateAudioRendererENS0_19AudioRendererHandleEPK
 void pjdv_audio_session_end(void) {
     for(int i=0;i<8;i++)if(g_renderers[i])h_ar_CloseProbe((uintptr_t)g_renderers[i],0);
     for(int i=0;i<AOMAX;i++)if(g_ao_keys[i])h_au_Close(g_ao_keys[i]);
-    g_suspended=0;LOG("PJDV session audio released: renderers=0 outputs=0");
+    pthread_mutex_lock(&g_aos_lock);
+    g_suspended = 0;
+    pthread_mutex_unlock(&g_aos_lock);
+    LOG("PJDV session audio released: renderers=0 outputs=0");
 }

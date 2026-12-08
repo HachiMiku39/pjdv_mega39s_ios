@@ -74,6 +74,7 @@ enum GuestRuntime {
     private static let initialOverlay = ProcessInfo.processInfo.environment["DM_ROMFS_OVERLAY"]
     private static var modMenuRoot: URL?
     private static var songRenderRoot: URL?
+    private static var characterMaterialRoot: URL?
     private static var gameTextFontRoot: URL?
     static func releaseResourceAccess() {
         resources = nil; AutoPlaySession.end()
@@ -83,6 +84,8 @@ enum GuestRuntime {
         songRenderRoot = nil
         if let root = gameTextFontRoot { try? FileManager.default.removeItem(at: root) }
         gameTextFontRoot = nil
+        if let root = characterMaterialRoot { try? FileManager.default.removeItem(at: root) }
+        characterMaterialRoot = nil
     }
     static func currentStatus() -> String {
         var value = [CChar](repeating: 0, count: 256)
@@ -90,6 +93,7 @@ enum GuestRuntime {
         return String(cString: value)
     }
     static func validateMapping(enhanceSongs: Bool, unlockPVRate: Bool = false, internal1080: Bool = false,
+                                characterStyle: CharacterMaterialStyle = .original,
                                 completion: @escaping (LaunchEvent) -> Void) {
         let autoplay = AutoPlaySession.enabled
         let useGoogleSans = GameTextFontSelection.usesGoogleSans
@@ -160,6 +164,13 @@ enum GuestRuntime {
                         NSLog("PJDV: %@ (%@ %ld)", message, (error as NSError).domain, (error as NSError).code)
                         DispatchQueue.main.async { completion(.status(message)) }
                     }
+                }
+                do {
+                    characterMaterialRoot = try characterStyle.prepare(rom: layout.rom, layers: &layers, temp: temp)
+                } catch {
+                    let message = L("无法应用 PC 人物材质。请检查游戏或 MOD 的 args.txt，或在画质菜单选择原版人物画风。")
+                    DispatchQueue.main.async { completion(.failed(message)) }
+                    return
                 }
                 let overlay = layers.joined(separator: ":")
                 if layers.isEmpty { unsetenv("DM_ROMFS_OVERLAY") }

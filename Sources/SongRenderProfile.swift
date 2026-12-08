@@ -1,6 +1,50 @@
 import Foundation
 import CryptoKit
 
+enum CharacterMaterialStyle: String, CaseIterable {
+    case original, pc
+
+    private static let preference = "characterMaterialStyle"
+    static func selected(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: preference).flatMap(Self.init(rawValue:)) ?? .original
+    }
+    func select(in defaults: UserDefaults = .standard) { defaults.set(rawValue, forKey: Self.preference) }
+
+    /// Match the guest's first-file-wins ROM overlay search. Preserve every byte of
+    /// an existing argument file, including its encoding, comments and line endings.
+    func prepare(rom: URL, layers: inout [String], temp: URL) throws -> URL? {
+        guard self == .pc else { return nil }
+        let fm = FileManager.default
+        let roots = layers.map { URL(fileURLWithPath: $0, isDirectory: true) } + [rom]
+        let args = roots.map { $0.appendingPathComponent("args.txt") }.first { fm.fileExists(atPath: $0.path) }
+        var bytes = Data()
+        if let args {
+            let maximum = 256 * 1024
+            guard try args.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let file = try FileHandle(forReadingFrom: args)
+            defer { try? file.close() }
+            bytes = try file.read(upToCount: maximum + 1) ?? Data()
+            guard bytes.count <= maximum, !bytes.contains(0) else { throw CocoaError(.fileReadCorruptFile) }
+            let token = Data("-no_npr".utf8)
+            let exists = bytes.split { $0 == 10 || $0 == 13 }.contains { line in
+                let trimmed = line.drop(while: { $0 == 9 || $0 == 32 })
+                return trimmed.starts(with: token) && trimmed.dropFirst(token.count).allSatisfy { $0 == 9 || $0 == 32 }
+            }
+            if exists { return nil }
+            if !bytes.isEmpty && bytes.last != 10 { bytes.append(10) }
+        }
+        bytes.append(contentsOf: "-no_npr\n".utf8)
+        let dir = temp.appendingPathComponent("CharacterMaterial-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+        do { try bytes.write(to: dir.appendingPathComponent("args.txt"), options: .atomic) }
+        catch { try? fm.removeItem(at: dir); throw error }
+        layers.insert(dir.path, at: 0)
+        return dir
+    }
+}
+
 enum GameRenderQuality: CaseIterable {
     case automatic, standard, high
 
@@ -24,26 +68,63 @@ enum GameRenderQuality: CaseIterable {
 }
 
 struct InternalSceneResolution {
-    static let environmentKey = "PJDV_INTERNAL_1080P"
-    private static let preferenceKey = "experimentalInternal1080p"
-    private let defaults: UserDefaults
-    let testOverride: Bool?
+    enum Mode: Int, CaseIterable, Comparable {
+        case original = 0, hd = 720, fullHD = 1080
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
 
-    init(defaults: UserDefaults, testEnvironment: [String: String] = [:]) {
+    static let environmentKey = "PJDV_INTERNAL_HEIGHT"
+    private static let preferenceKey = "experimentalInternalHeight"
+    private let defaults: UserDefaults
+    private let hardwareMaximum: Mode
+    private let defaultMode: Mode
+    let testOverride: Mode?
+
+    init(defaults: UserDefaults, mac: Bool = false, highPerformanceMac: Bool = false, gpuFamily: Int = 7,
+         testEnvironment: [String: String] = [:]) {
         self.defaults = defaults
-        if testEnvironment["PJDV_APP_DATA_TEST_ROOT"]?.hasPrefix("/") == true,
-           let flag = testEnvironment[Self.environmentKey], flag == "0" || flag == "1" {
-            testOverride = flag == "1"
-        } else {
+        if gpuFamily < 7 { hardwareMaximum = .original }
+        else if mac { hardwareMaximum = .fullHD }
+        else { hardwareMaximum = .hd }
+        defaultMode = min(hardwareMaximum, highPerformanceMac ? .fullHD : .hd)
+        guard testEnvironment["PJDV_APP_DATA_TEST_ROOT"]?.hasPrefix("/") == true else {
             testOverride = nil
+            return
+        }
+        if let raw = testEnvironment[Self.environmentKey].flatMap(Int.init),
+           let mode = Self.migratedMode(raw) {
+            testOverride = mode
+        } else {
+            switch testEnvironment["PJDV_INTERNAL_1080P"] {
+            case "1": testOverride = .fullHD
+            case "0": testOverride = .original
+            default: testOverride = nil
+            }
         }
     }
 
-    var enabled: Bool { testOverride ?? defaults.bool(forKey: Self.preferenceKey) }
+    private static func migratedMode(_ height: Int) -> Mode? {
+        if height == 1440 || height == 2160 { return .fullHD }
+        return Mode(rawValue: height)
+    }
 
-    func select(_ enabled: Bool) {
+    func effective(upTo limit: Mode) -> Mode {
+        let stored = (defaults.object(forKey: Self.preferenceKey) as? NSNumber).flatMap { Self.migratedMode($0.intValue) }
+        let legacy = (defaults.object(forKey: "experimentalInternal1080p") as? Bool).map {
+            $0 ? Mode.fullHD : .original
+        }
+        return min(testOverride ?? stored ?? legacy ?? defaultMode, min(hardwareMaximum, limit))
+    }
+
+    func select(_ mode: Mode) {
         guard testOverride == nil else { return }
-        defaults.set(enabled, forKey: Self.preferenceKey)
+        defaults.set(mode.rawValue, forKey: Self.preferenceKey)
+    }
+
+    func maximum(panel: CGSize) -> Mode {
+        guard panel.width >= 1280, panel.height >= 720 else { return .original }
+        if panel.width >= 1920 && panel.height >= 1080 { return min(hardwareMaximum, .fullHD) }
+        return min(hardwareMaximum, .hd)
     }
 }
 

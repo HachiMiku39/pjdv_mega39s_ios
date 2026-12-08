@@ -96,19 +96,21 @@ enum ModFormats {
     }
     struct Sprite:Equatable {var id:Int;var name:String;var index:Int;var texture:Bool}
     struct SpriteSet:Equatable {var id:Int;var name:String;var file:String;var members:[Sprite]}
+    // Bits 16...27 encode the zero-based set index. Bit 28 selects textures.
+    private static let spriteSetIndexMask = 0xfff
     static func sprites(_ b:Data)throws->[SpriteSet] {
         let n=try u(b,0),so=try u(b,4),m=try u(b,8),mo=try u(b,12)
-        guard n<4096,m<=1000000 else {throw ModLoadError.limit};_=try span(b,so,n*16);_=try span(b,mo,m*12)
+        guard n<=spriteSetIndexMask+1,m<=1000000 else {throw ModLoadError.limit};_=try span(b,so,n*16);_=try span(b,mo,m*12)
         var rows=[SpriteSet]()
         for i in 0..<n {let q=so+i*16;guard try u(b,q+12)==i else {throw ModLoadError.invalid};rows.append(SpriteSet(id:try u(b,q),name:try string(b,u(b,q+4)),file:try string(b,u(b,q+8)),members:[]))}
         guard Set(rows.map(\.name)).count==rows.count,Set(rows.map(\.id)).count==rows.count else{throw ModLoadError.invalid}
         for i in 0..<m {
-            let q=mo+i*12,info=try u(b,q+8),s=(info>>16)&0xfff;guard s<n else {throw ModLoadError.invalid}
+            let q=mo+i*12,info=try u(b,q+8),s=(info>>16)&spriteSetIndexMask;guard s<n else {throw ModLoadError.invalid}
             rows[s].members.append(Sprite(id:try u(b,q),name:try string(b,u(b,q+4)),index:info&65535,texture:info&0x10000000 != 0))
         };return rows
     }
     static func spriteData(_ rows:[SpriteSet])throws->Data {
-        guard rows.count<4096 else {throw ModLoadError.limit};let mo=16+rows.count*16,m=rows.reduce(0){$0+$1.members.count};let w=try Writer(mo+m*12)
+        guard rows.count<=spriteSetIndexMask+1 else {throw ModLoadError.limit};let mo=16+rows.count*16,m=rows.reduce(0){$0+$1.members.count};let w=try Writer(mo+m*12)
         try w.put(0,rows.count,16,m,mo);var j=0
         for (i,s) in rows.enumerated() {
             try w.put(16+i*16,s.id,w.text(s.name),w.text(s.file),i)

@@ -9,16 +9,41 @@ struct GameHardwarePolicy {
     var allowsHDR: Bool { supported && !conservative }
     var allowsRayTracing: Bool { supported && !conservative }
     func allows120(phone: Bool) -> Bool { supported && !conservative }
-    func cappedTo1080(phone: Bool) -> Bool { phone || conservative }
-    func defaultOutput(phone: Bool, metalFX: Bool, mac: Bool = false) -> String {
-        if mac { return !conservative && metalFX ? "1080fx" : "1080p" }
-        if conservative { return "720p" }
-        return metalFX ? (phone ? "1080fx" : "screenfx") : "1080p"
-    }
     /// Diagnostic caps can exercise restrictions, never grant newer GPU features.
     static func cappedFamily(detected: Int, requested: Int?) -> Int {
         guard let requested, (7...9).contains(requested) else { return detected }
         return min(detected, requested)
+    }
+}
+
+struct GameGraphicsPreferences {
+    let defaults: UserDefaults
+    let conservative: Bool
+
+    var metalFX: Bool {
+        get {
+            if let saved = defaults.object(forKey: "gameSpatialUpscaling") as? Bool { return saved }
+            let key = conservative ? "entryOutputResolution" : "outputResolution"
+            guard let old = defaults.string(forKey: key) else { return false }
+            return ["1080fx", "1440fx", "screenfx"].contains(old)
+        }
+        nonmutating set { defaults.set(newValue, forKey: "gameSpatialUpscaling") }
+    }
+
+    var highRefreshChart: Bool {
+        get { defaults.bool(forKey: "gameHighRefreshChart") }
+        nonmutating set { defaults.set(newValue, forKey: "gameHighRefreshChart") }
+    }
+
+    var interpolation: Int32 {
+        get {
+            switch defaults.integer(forKey: "gamePVInterpolation") {
+            case 1: return 1
+            case 2: return 2
+            default: return 0
+            }
+        }
+        nonmutating set { defaults.set(Int(newValue), forKey: "gamePVInterpolation") }
     }
 }
 
@@ -29,6 +54,9 @@ enum GameFrameGenerationPolicy {
     static func permits120(hardware: GameHardwarePolicy, phone: Bool, maximumRefresh: Int, lowPower: Bool) -> Bool {
         hardware.allows120(phone: phone) && maximumRefresh >= 120 && !lowPower
     }
+    static func permitsHighRefreshChart(maximumRefresh: Int, lowPower: Bool) -> Bool {
+        maximumRefresh >= 120 && !lowPower
+    }
     static func launchMode(_ requested: String?, permits120: Bool) -> Int32 {
         if requested == "1" { return 1 }
         if requested == "2", permits120 { return 2 }
@@ -37,19 +65,25 @@ enum GameFrameGenerationPolicy {
 }
 
 struct GameDisplayPolicy {
-    enum DuoPose: String { case ordinary, folded, tabletop, expanded }
-    static func outputMode(_ requested: String, phone: Bool, conservative: Bool = false, mac: Bool = false) -> String {
-        // Explicit desktop/window pixel matching is available on every Apple
-        // Silicon Mac. It grants no HDR/RT/120 capability or new default preset.
-        if requested == "desktop" { return mac ? requested : "1080p" }
-        if mac && requested == "screen" { return requested }
-        guard phone || conservative else { return requested }
-        switch requested {
-        case "1440fx", "screenfx": return "1080fx"
-        case "screen": return "1080p"
-        default: return requested
+    /// Classify 3D rendering separately from the display output and feature family.
+    /// The reference is the 30-core M3 Max. Comparable earlier/lower product
+    /// tiers qualify only on their faster GPU configurations.
+    static func allowsHighInternalResolution(mac: Bool, soc: String, gpuCores: Int?) -> Bool {
+        guard mac else { return false }
+        let words = soc.split(whereSeparator: { $0.isWhitespace })
+        guard words.count == 3, words[0] == "Apple", words[1].first == "M",
+              let generation = Int(words[1].dropFirst()) else { return false }
+        let cores = gpuCores ?? 0
+        switch (generation, words[2]) {
+        case (3..., "Max"), (2..., "Ultra"): return true
+        case (1, "Ultra"): return cores >= 64
+        case (2, "Max"): return cores >= 38
+        case (5, "Pro"): return cores >= 20
+        default: return false
         }
     }
+
+    enum DuoPose: String { case ordinary, folded, tabletop, expanded }
     static func layout(bounds: CGRect, safe: CGRect, phone: Bool, pose: DuoPose) -> (game: CGRect, pad: CGRect, controls: CGRect, metrics: CGRect) {
         if phone && pose == .tabletop {
             // Leave the physical fold free of both image edges and hit regions.
@@ -76,21 +110,8 @@ struct GameDisplayPolicy {
     static func showVirtualPad(enabled: Bool, controllerCount: Int) -> Bool {
         enabled && controllerCount == 0
     }
-    static func drawableSize(mode: String, bounds: CGRect, scale: CGFloat) -> CGSize {
-        switch mode {
-        case "720p": return CGSize(width: 1280, height: 720)
-        case "1440fx": return CGSize(width: 2560, height: 1440)
-        case "screen", "screenfx":
-            guard bounds.width > 0, bounds.height > 0, scale.isFinite, scale > 0 else {
-                return CGSize(width: 1920, height: 1080)
-            }
-            return CGSize(width: max(1, (bounds.width * scale).rounded()),
-                          height: max(1, (bounds.height * scale).rounded()))
-        default: return CGSize(width: 1920, height: 1080)
-        }
-    }
-    static func usesMetalFX(mode: String) -> Bool {
-        ["1080fx", "1440fx", "screenfx"].contains(mode)
+    static func contentSize(fullHD: Bool, metalFX: Bool) -> CGSize {
+        fullHD || metalFX ? CGSize(width: 1920, height: 1080) : CGSize(width: 1280, height: 720)
     }
     static func fitOutput(_ requested: CGSize, within panel: CGSize) -> CGSize {
         // A detached or reconfiguring display does not yet have a usable limit.

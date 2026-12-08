@@ -12,6 +12,26 @@ let aliases=[F.Named(id:5,name:"texture"),F.Named(id:5,name:"texture_alias"),F.N
 require(try F.textures(F.textureData(aliases))==aliases)
 let sets=[F.SpriteSet(id:91,name:"SPR_UI",file:"spr_ui.bin",members:[.init(id:9,name:"SPRTEX_UI",index:12,texture:true),.init(id:10,name:"SPRITE_UI",index:1,texture:false)])]
 require(try F.sprites(F.spriteData(sets))==sets)
+// The last representable set index is 4095 for both regular sprites and textures.
+let boundarySets = (0..<4097).map {
+    F.SpriteSet(id: $0, name: "set_\($0)", file: "test.bin", members: [])
+}
+for count in [4095, 4096] {
+    var lastSet = Array(boundarySets.prefix(count))
+    lastSet[count - 1].members = sets[0].members
+    let encoded = try F.spriteData(lastSet)
+    let table = try F.u(encoded, 12)
+    require(try F.u(encoded, table + 8) == (count - 1) << 16 | 0x10000000 | 12)
+    require(try F.u(encoded, table + 20) == (count - 1) << 16 | 1)
+    require(try F.sprites(encoded) == lastSet)
+}
+reject { _ = try F.spriteData(boundarySets) }
+var excessiveSetCount = try F.spriteData([])
+try F.put(&excessiveSetCount, 0, 4097)
+do {
+    _ = try F.sprites(excessiveSetCount)
+    fatalError("4097 sprite sets must be rejected")
+} catch ModLoadError.limit {}
 let arc=try F.archiveData([.init(name:"example.txt",data:Data("payload".utf8)),.init(name:"unknown.bin",data:Data([1,2,3]))])
 let parsed=try F.archive(arc);require(parsed.count==2 && parsed[1].data==Data([1,2,3]))
 let gzip=Data(base64Encoded:"RkFyQwAAABYAAAAQZi50eHQAAAAAIAAAABoAAAAGAAAfiwgAAAAAAAL/y0jNycnnAgAgMDo2BgAAAA==")!

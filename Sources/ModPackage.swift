@@ -291,48 +291,70 @@ struct ModRegistration: Codable {
 }
 struct ModRegistry {
     let root: URL
-    func records() throws -> [ModRegistration] {
-        guard FileManager.default.fileExists(atPath:root.path) else { return [] }
+    // Each manager window owns a registry value. Lock the common directory so
+    // a second window or process cannot interleave a multi-file operation.
+    private func withLock<T>(_ mode: Int32, _ work: () throws -> T) throws -> T {
+        let directory = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        defer { close(directory) }
+        while flock(directory, mode) != 0 {
+            if errno != EINTR { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        }
+        return try work()
+    }
+    private func readRecord(_ url: URL) throws -> ModRegistration {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              (attributes[.size] as? NSNumber)?.uint64Value ?? UInt64.max <= 256 * 1024 else { throw ModPackageError.invalidRecord }
+        let record = try JSONDecoder().decode(ModRegistration.self, from: Data(contentsOf: url))
+        guard record.schema == "pjdv-mod-registration-v1", url.deletingPathExtension().lastPathComponent == record.id.uuidString else { throw ModPackageError.invalidRecord }
+        return record
+    }
+    private func readRecords() throws -> [ModRegistration] {
         let urls=try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil).filter{$0.pathExtension=="json" && !$0.lastPathComponent.hasPrefix("._")}
         guard urls.count <= 500 else { throw ModPackageError.limitExceeded }
-        return try urls.map { url in
-            let attr=try FileManager.default.attributesOfItem(atPath:url.path)
-            guard attr[.type] as? FileAttributeType == .typeRegular, (attr[.size] as? NSNumber)?.intValue ?? Int.max <= 256*1024 else { throw ModPackageError.invalidRecord }
-            let r=try JSONDecoder().decode(ModRegistration.self,from:Data(contentsOf:url))
-            guard r.schema == "pjdv-mod-registration-v1", url.deletingPathExtension().lastPathComponent == r.id.uuidString else { throw ModPackageError.invalidRecord }
-            return r
-        }.sorted{$0.registeredAt > $1.registeredAt}
+        return try urls.map(readRecord).sorted { $0.registeredAt > $1.registeredAt }
+    }
+    func records() throws -> [ModRegistration] {
+        guard FileManager.default.fileExists(atPath: root.path) else { return [] }
+        return try withLock(LOCK_SH) { try readRecords() }
     }
     func register(_ source: URL, inspection: ModInspection, name: String? = nil) throws {
         let identity=SHA256.hash(data:Data(source.standardizedFileURL.absoluteString.utf8)).map{String(format:"%02x",$0)}.joined()
-        let all=try records()
-        let existing=all.first{$0.sourceID==identity}
-        guard existing != nil || all.count < 500 else { throw ModPackageError.limitExceeded }
         #if targetEnvironment(macCatalyst)
         let bookmark=try source.bookmarkData(options:[.withSecurityScope,.securityScopeAllowOnlyReadAccess],includingResourceValuesForKeys:nil,relativeTo:nil)
         #else
         let bookmark=try source.bookmarkData(options:.minimalBookmark,includingResourceValuesForKeys:nil,relativeTo:nil)
         #endif
-        let r=ModRegistration(schema:"pjdv-mod-registration-v1",id:existing?.id ?? UUID(),sourceID:identity,name:name ?? source.lastPathComponent,bookmark:bookmark,registeredAt:Date(),inspection:inspection)
-        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
-        let bytes=try JSONEncoder().encode(r)
-        guard bytes.count <= 256*1024 else { throw ModPackageError.limitExceeded }
-        try bytes.write(to:root.appendingPathComponent(r.id.uuidString+".json"),options:.atomic)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try withLock(LOCK_EX) {
+            let all = try readRecords()
+            let existing = all.first { $0.sourceID == identity }
+            guard existing != nil || all.count < 500 else { throw ModPackageError.limitExceeded }
+            let record = ModRegistration(schema:"pjdv-mod-registration-v1",id:existing?.id ?? UUID(),sourceID:identity,name:name ?? source.lastPathComponent,bookmark:bookmark,registeredAt:Date(),inspection:inspection)
+            let bytes = try JSONEncoder().encode(record)
+            guard bytes.count <= 256 * 1024 else { throw ModPackageError.limitExceeded }
+            try bytes.write(to: root.appendingPathComponent(record.id.uuidString + ".json"), options: .atomic)
+        }
+    }
+    private func modify(_ record: ModRegistration, _ work: (URL, ModRegistration) throws -> Void) throws {
+        try withLock(LOCK_EX) {
+            let url = root.appendingPathComponent(record.id.uuidString + ".json")
+            let current = try readRecord(url)
+            guard current.sourceID == record.sourceID, current.registeredAt == record.registeredAt else { throw ModPackageError.invalidRecord }
+            try work(url, current)
+        }
     }
     func setWindowsRequirement(_ requirement: ModWindowsRequirement?, for record: ModRegistration) throws {
-        let url = root.appendingPathComponent(record.id.uuidString + ".json")
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        guard attributes[.type] as? FileAttributeType == .typeRegular,
-              (attributes[.size] as? NSNumber)?.uint64Value ?? UInt64.max <= 256 * 1024 else { throw ModPackageError.invalidRecord }
-        var current = try JSONDecoder().decode(ModRegistration.self, from: Data(contentsOf: url))
-        guard current.schema == record.schema, current.id == record.id, current.sourceID == record.sourceID,
-              current.registeredAt == record.registeredAt else { throw ModPackageError.invalidRecord }
-        guard current.windowsRequirement != requirement else { return }
-        current.windowsRequirement = requirement
-        try JSONEncoder().encode(current).write(to:url,options:.atomic)
+        try modify(record) { url, current in
+            guard current.windowsRequirement != requirement else { return }
+            var updated = current
+            updated.windowsRequirement = requirement
+            try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+        }
     }
     func remove(_ record: ModRegistration) throws {
-        try FileManager.default.removeItem(at:root.appendingPathComponent(record.id.uuidString+".json"))
+        try modify(record) { url, _ in try FileManager.default.removeItem(at: url) }
     }
     func source(_ record: ModRegistration) throws -> URL {
         var stale=false

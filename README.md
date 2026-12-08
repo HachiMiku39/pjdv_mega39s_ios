@@ -5,6 +5,18 @@ BETTER THAN MOST OF APPS
 
 **简体中文** | [English](README.en.md)
 
+## 0.2.3 · build 9
+
+**画质和帧率。** iPhone 和 iPad 可选原分辨率或内部 720p，Mac 另可选内部 1080p。游戏内容最高输出 1080p。Mac 窗口可独立设为 720p、1080p、1440p、2160p 或匹配显示器。MetalFX、PV 插帧及 120 Hz 音符与界面均在「实验功能」中开启。
+
+M3 Max 运行《ゴーストルール》EXTREME 的同一段 84 秒谱面时，720p 和 1080p 的舞台分别为 59.84、59.69 FPS，开启音符高刷后实际呈现分别为 111.27、111.14 FPS。1080p 的人物、舞台、深度和抗锯齿均已核对实际绘制尺寸。[人物画面对照](Reports/0.2.3/character-720-vs-1080.png) · [实测与已知限制](Reports/RELEASE-0.2.3.md)
+
+**安装。** 从发布页下载对应平台的离线更新 ZIP。Mac 使用内附的 Update-PJDVM39-Mac.command 选择原始 0.2.0 build 1 DMG 和输出位置。iPad／iPhone 使用 Python 3.9 或更高版本运行以下命令，再使用原有的应用标识和签名覆盖安装。两个平台都需要自己保留的 build 1 原始文件。[下载 0.2.3](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.2.3)
+
+```sh
+python3 pjdv_ios_update.py /path/to/build1-unsigned.ipa PJDVM39-0.2.0b1-to-0.2.3-iOS-host-update.zip /path/to/PJDVM39-0.2.3-iOS-unsigned.ipa
+```
+
 ## 0.2.2 · build 8
 
 开启 **游戏设置 → 游戏字体 → Google Sans** 后，MORE MORE JUMP! 的「花里みのり」会使用随包的 Noto Sans CJK 字形，「日野森□」会完整显示为「日野森雫」。在 Mac 简体中文游戏中，同时启用该模型包和 X Song Pack 后，衣柜中的两个名字和选曲列表中的《愛Dee／爱Dee》均已核对。保留原先的字体缓存即可升级。[Mac 画面对照](Reports/RELEASE-0.2.2.md)
@@ -227,7 +239,8 @@ Kimagure Mercy 模型与 Tonny’s 视频歌曲原始 ZIP 已在 Mac 抽样。Ed
 | 系统 | iOS / iPadOS 17+；build10：M1 起、macOS Big Sur 11+（Mac Catalyst 14）；iOS 17／Big Sur 实际启动待对应设备验收 |
 | GPU | Apple GPU family 7+（A14／M1 同代）；family 7／8 为低配档，实机性能待验证 |
 | iPhone | 实验性；最高 1080p / 60 FPS，实体手机完整回归尚未完成 |
-| iPad / Mac | 低配档最高 1080p；M3 及更新 Mac／iPad（family 9+）可选 1440p／屏幕匹配；16:9 等比例显示 |
+| 游戏画面与 Mac 窗口 | 0.2.3 在 iPhone、iPad 提供原分辨率与内部 720p；Mac 另可选内部 1080p。MetalFX 空间超分及 PV 插帧均在「实验功能」里开启，游戏内容最高输出 1080p。Mac 窗口可选 720p、1080p、1440p、2160p 或匹配屏幕，按当前显示器的可用物理像素等比缩小。 |
+| 音符与界面 120 Hz（实验） | 在支持 120 Hz 的屏幕上，进入游戏的「画质 → 实验功能」开启。打歌时舞台保持原生 60 FPS 档，移动音符在两张舞台帧之间单独绘制，输入和判定沿用原游戏时序。默认关闭，使用 SDR；暂停、离开打歌或开启低电量模式时自动回退。 |
 | MetalFX Spatial | 已用于游戏超分输出，包含 UI；不等同于原生高分辨率 3D，也不是 Temporal 重建 |
 | 游戏 HDR 映射 | 低配档禁用；family 9+ 实验性、默认关闭；扩展原始浮点场景的高光，保留原版 SDR 色调基线。不是原生 HDR 素材；0.1.4 的 M4 iPad 独立 EDR 输出和角色场景采样通过，本版 iOS Metal 3 路径仍待真机回归，UI 保护与更多歌曲仍需逐帧对照 |
 | 30→60 / 60→120 | 真实游戏采用图像光流研究算法（不是 MetalFX 插帧），默认关闭、可从菜单选择；M4 ProMotion 已观察到源60＋生成60／呈现约120，画质与打歌时序待验收。MetalFX 独立场景仍要求 iOS／Mac Catalyst 26。低配档不提供120 FPS；build17 起 family 9+ 的 120Hz iPhone 可选择60→120实验 |

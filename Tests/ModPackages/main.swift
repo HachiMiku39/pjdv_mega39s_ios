@@ -45,5 +45,21 @@ try registry.setWindowsRequirement(nil,for:again[0])
 let retried=try registry.records()
 precondition(retried.count==1 && retried[0].windowsRequirement==nil)
 try registry.remove(again[0]);let remaining=try registry.records();precondition(remaining.isEmpty)
+// Independent manager windows may select the same download concurrently.
+let concurrentRoot = root.appendingPathComponent("ConcurrentRegistry", isDirectory: true)
+DispatchQueue.concurrentPerform(iterations: 32) { _ in
+    let registry = ModRegistry(root: concurrentRoot)
+    try! registry.register(source, inspection: report)
+}
+let duplicateCheck = ModRegistry(root: concurrentRoot)
+let registered = try duplicateCheck.records()
+print("Concurrent registrations: \(registered.count) record(s) from 32 requests")
+precondition(registered.count == 1, "Concurrent imports created duplicate records")
+try duplicateCheck.register(source, inspection: report, name: "Updated selection")
+do {
+    try duplicateCheck.remove(registered[0]); fatalError("A stale window removed the replacement registration")
+} catch ModPackageError.invalidRecord {}
+let updated = try duplicateCheck.records()
+precondition(updated.count == 1 && updated[0].name == "Updated selection")
 precondition(FileManager.default.fileExists(atPath:source.path))
 print("PASS: ZIP/ZIP64/folder layouts; traversal/case/symlink/limits; cancellation;150 metadata mutations; bookmark registration/dedup/removal; no enable flag")

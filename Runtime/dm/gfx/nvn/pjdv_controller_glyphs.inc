@@ -3,10 +3,13 @@
 // original archives, guest memory, chart selection and input masks are untouched.
 #import <CommonCrypto/CommonDigest.h>
 @import CoreText;
+#include "chart120/note_atlas_locales.inc"
 static _Atomic int g_pjdv_glyph_family;
 static pthread_mutex_t g_pjdv_glyph_mu=PTHREAD_MUTEX_INITIALIZER;
 static NSArray *g_pjdv_glyph_recipes;
 static NSMutableDictionary *g_pjdv_glyph_serials,*g_pjdv_glyph_crops;
+// Separate from controller-glyph recipes: localized chart atlases are read-only identities.
+static NSMutableDictionary<NSNumber *, NSString *> *g_pjdv_chart_serials;
 void pjdv_set_controller_glyphs(int family){
     family=family>=0 && family<=2?family:0;
     if(atomic_exchange(&g_pjdv_glyph_family,family)!=family){atomic_fetch_add(&g_ser_gen,1);MLOG("PJDV glyph family=%s",family==1?"PS":family==2?"Xbox":"Switch");}
@@ -14,7 +17,9 @@ void pjdv_set_controller_glyphs(int family){
 static void pjdv_glyph_init(void){static dispatch_once_t once;dispatch_once(&once,^{
     NSURL *url=[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"ControllerGlyphs/recipes.json"];
     NSDictionary *doc=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:url]?:[NSData data] options:0 error:nil];
-    if([doc[@"version"] intValue]==1)g_pjdv_glyph_recipes=doc[@"atlases"];
+    NSArray *glyphs = [doc[@"version"] intValue] == 1 ? doc[@"atlases"] : nil;
+    g_pjdv_glyph_recipes = [(glyphs ?: @[]) arrayByAddingObjectsFromArray:pjdv_localized_chart_atlases()];
+    g_pjdv_chart_serials = [NSMutableDictionary dictionary];
     g_pjdv_glyph_serials=[NSMutableDictionary dictionary];g_pjdv_glyph_crops=[NSMutableDictionary dictionary];
 });}
 static NSString *pjdv_glyph_crop_key(NSString *atlas,NSArray *r){return [NSString stringWithFormat:@"%@:%@,%@,%@,%@",atlas,r[0],r[1],r[2],r[3]];}
@@ -68,9 +73,11 @@ static void pjdv_glyph_register(const tex_t *t){
     pjdv_glyph_init();if(!t || !t->serial || !g_pjdv_glyph_recipes.count)return;
     static int trace; if(getenv("PJDV_GLYPH_DIAG") && t->has_layout && t->mem && trace++<60)MLOG("PJDV glyph scan ser=%llu %ux%u format=%x levels=%u target=%d",(unsigned long long)t->serial,t->d.width,t->d.height,t->d.format,t->d.levels,t->d.target);
     pthread_mutex_lock(&g_pjdv_glyph_mu);
-    if(g_pjdv_glyph_serials[@(t->serial)]){pthread_mutex_unlock(&g_pjdv_glyph_mu);return;}
+    if(g_pjdv_glyph_serials[@(t->serial)] || g_pjdv_chart_serials[@(t->serial)]){pthread_mutex_unlock(&g_pjdv_glyph_mu);return;}
     NSDictionary *r=pjdv_glyph_match(t);
-    if(r){
+    if([r[@"chartOnly"] boolValue]) {
+        g_pjdv_chart_serials[@(t->serial)] = r[@"sha256"];
+    } else if(r){
         g_pjdv_glyph_serials[@(t->serial)]=r;
         if([r[@"sources"] count]){
             NSMutableData *rgba=pjdv_glyph_rgba(t);const uint8_t *pixels=rgba.bytes;
@@ -117,4 +124,4 @@ static void pjdv_glyph_pixel(const uint8_t *s,int W,int H,float x,float y,float 
 // copy, retaining the original BC texture as the reversible Switch baseline.
 static id<MTLTexture> pjdv_glyph_texture(NvPkg *pk,const tex_t *t);
 static int pjdv_glyph_variant(id<MTLTexture> t){return [t.label hasPrefix:@"pjdv.glyph."];}
-static void pjdv_glyph_session_end(void){pthread_mutex_lock(&g_pjdv_glyph_mu);[g_pjdv_glyph_serials removeAllObjects];[g_pjdv_glyph_crops removeAllObjects];pthread_mutex_unlock(&g_pjdv_glyph_mu);}
+static void pjdv_glyph_session_end(void){pthread_mutex_lock(&g_pjdv_glyph_mu);[g_pjdv_glyph_serials removeAllObjects];[g_pjdv_glyph_crops removeAllObjects];[g_pjdv_chart_serials removeAllObjects];pthread_mutex_unlock(&g_pjdv_glyph_mu);}

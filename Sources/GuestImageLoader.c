@@ -22,6 +22,43 @@ int pjdv_guest_autoplay_supported(void) {
     return 0;
 }
 
+// The original JP 1.0.9 task scheduler marks active tasks (state 2,
+// operation 1) and preserves their names after removal. The same PVGAME
+// task renders both kinds of playback; PV_WATCH owns only the viewer.
+static int active_pv_task(const GuestMapping *main, size_t offset, const char *name, size_t nameSize) {
+    uint8_t snapshot[32];
+    vm_size_t read = 0;
+    if (vm_read_overwrite(mach_task_self(), (vm_address_t)(main->base + offset + 0x18),
+            sizeof(snapshot), (vm_address_t)snapshot, &read) != KERN_SUCCESS || read != sizeof(snapshot)) return -1;
+    uint32_t state, operation;
+    memcpy(&state, snapshot, sizeof(state));
+    memcpy(&operation, snapshot + 4, sizeof(operation));
+    if (state != 2 || operation != 1) return 0;
+    return nameSize <= sizeof(snapshot) - 22 && !memcmp(snapshot + 22, name, nameSize) ? 1 : -1;
+}
+
+// -1 means the game version or snapshot is unknown, 0 permits the selected
+// PV display mode, 1 requests a native rhythm frame. No target/score/input
+// sampling and no writes to guest memory.
+int pjdv_guest_rhythm_playback(void) {
+    static const uint8_t gameRegistration[] = {0xe0,0xe9,0x5e,0x90,0x00,0x40,0x21,0x91,0x21,0x24,0x00,0xb0,0x21,0xb8,0x34,0x91};
+    static const uint8_t watchRegistration[] = {0x80,0xe6,0x5e,0xb0,0x00,0xc0,0x0d,0x91,0x81,0x20,0x00,0xd0,0x21,0x94,0x03,0x91};
+    pthread_mutex_lock(&state_lock);
+    const GuestMapping *main = &images[0];
+    int result = -1;
+    if (loaded == 1 && main->base && main->layout && !strcmp(main->layout->name, "main") &&
+        main->layout->virtual_bytes >= 0xbe39f370 + 0x18 + 32 &&
+        main->layout->text_pages >= 0x6ce098 + sizeof(watchRegistration) &&
+        !memcmp(main->layout->text + 0x64c824, gameRegistration, sizeof(gameRegistration)) &&
+        !memcmp(main->layout->text + 0x6ce098, watchRegistration, sizeof(watchRegistration))) {
+        int watch = active_pv_task(main, 0xbe39f370, "PV_WATCH", sizeof("PV_WATCH"));
+        if (watch == 1) result = 0;
+        else if (watch == 0) result = active_pv_task(main, 0xbe388850, "PVGAME", sizeof("PVGAME"));
+    }
+    pthread_mutex_unlock(&state_lock);
+    return result;
+}
+
 static int remap(vm_address_t to, const void *source, uint64_t length, boolean_t copy, vm_prot_t need) {
     vm_address_t address=to;vm_prot_t cur=0,max=0;
     kern_return_t k=vm_remap(mach_task_self(),&address,length,0,VM_FLAGS_FIXED|VM_FLAGS_OVERWRITE,

@@ -7,6 +7,8 @@ import tempfile
 tests = Path(__file__).resolve().parent
 project = tests.parents[1]
 runtime = Path(os.environ.get("PJDV_RUNTIME_SOURCE", project / "Runtime/dm"))
+if not (runtime / "host/pjdv_boot.c").is_file() and "PJDV_RUNTIME_SOURCE" not in os.environ:
+    runtime = Path(__file__).resolve().parents[2] / "Runtime/dm"
 source = (runtime / "host/pjdv_boot.c").read_text()
 with tempfile.TemporaryDirectory(dir=os.environ.get("PJDV_TEST_ROOT")) as tmp:
     out = Path(tmp)

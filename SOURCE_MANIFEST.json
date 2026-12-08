@@ -1,9 +1,9 @@
 {
   "format": "pjdv-public-source-v1",
-  "date": "2026-12-02",
-  "source_build": "0.2.2 build8",
-  "public_release": "v0.2.2",
-  "source_parent_commit": "b294d29f047504e43f9ebdd21f606536190700d5",
+  "date": "2026-12-08",
+  "source_build": "0.2.3 build9",
+  "public_release": "v0.2.3",
+  "source_parent_commit": "a38fd0620487922bc168fbe1861f2112c3f29589",
   "native_resource_model_and_movie_song_import": true,
   "Eden_raw_ID_over_999_import": false,
   "universal_PC_Mod_compatibility": false,
@@ -74,37 +74,37 @@
     },
     {
       "path": "Assets/Localizations/en.lproj/Localizable.strings",
-      "bytes": 29284,
-      "sha256": "4330fb511846c52d9ba8d7b45dad87a06df82d31ba565939738a9d8ebccda979",
-      "git_blob_sha": "e07b4f842b1e7f990db0731e842a9efda304fcc3",
+      "bytes": 30557,
+      "sha256": "4ce18495fdd85c148f3063353ae3137c295495545a030ec50e7b58a4f4bfbda4",
+      "git_blob_sha": "5f104e431ad82140d47dbbf861b549d728419504",
       "mode": "100644"
     },
     {
       "path": "Assets/Localizations/ja.lproj/Localizable.strings",
-      "bytes": 34860,
-      "sha256": "18e62c6afff6c309c11888a78dfb5b6ac2c0811e21703a4bf76e6aa244f8effc",
-      "git_blob_sha": "5d00dc66b88c86061a969b13d6b1417be2979386",
+      "bytes": 36326,
+      "sha256": "545793462c00c5c31f3bc4a36158b761b3457fe1bceb4415c9f3e4b72e18c3b6",
+      "git_blob_sha": "ab5c8d034565d397b32063c930810054e2b54801",
       "mode": "100644"
     },
     {
       "path": "Assets/Localizations/ko.lproj/Localizable.strings",
-      "bytes": 32165,
-      "sha256": "61426b9d5f857aa6778c0812a1ba3596961e0333c9c1296f14f784d2bafd0f8d",
-      "git_blob_sha": "528ed9863972883c5ee15deb73e75007e9390cc7",
+      "bytes": 33507,
+      "sha256": "1118e980d3b7ff63879e73b786e64a2d53446625b28b78874ad52c6b777b19a0",
+      "git_blob_sha": "5656b5812eb4393f7d10107ca307d55dd3095038",
       "mode": "100644"
     },
     {
       "path": "Assets/Localizations/zh-Hans.lproj/Localizable.strings",
-      "bytes": 27903,
-      "sha256": "d10f6ee076eab021962ebd2a3ec46da99de26a18ea351d15e7ca70a4c41aae43",
-      "git_blob_sha": "d574faebc10982dbb1da06bccf1e13da1c99e046",
+      "bytes": 29077,
+      "sha256": "6e16daca25f45f55aef416f95ec4a6fff90dececdf08f840a75cecb2f7b41022",
+      "git_blob_sha": "c8b81f364a76dd20016b46081cfddb5b2e97b122",
       "mode": "100644"
     },
     {
       "path": "Assets/Localizations/zh-Hant.lproj/Localizable.strings",
-      "bytes": 28534,
-      "sha256": "7315b148bd10452b038f916ee838510802949d31e75b8d48709316720b187f80",
-      "git_blob_sha": "4e4ee5919ad79fe3b87dbbc78b9245d7f2c73827",
+      "bytes": 29705,
+      "sha256": "e4288c5884812f517c2de18fe7e8ea5429a87dab15ca29d4afa0ffbdde8e85cc",
+      "git_blob_sha": "cd87cc9ac6359470836f8c869764ec56b1777d8a",
       "mode": "100644"
     },
     {
@@ -131,15 +131,15 @@
     {
       "path": "BUILDING.md",
       "bytes": 19589,
-      "sha256": "4f9fdd16acebf448462da109d30fec68994a341fcd4b8a7740cbabdd61ab5bdb",
-      "git_blob_sha": "d8002f39d8462e166b9e55c4eedd46287f0fbedb",
+      "sha256": "6654df6fe0c00cd1caab88968b1f26419ba786652098d207454fd42bcbd6270b",
+      "git_blob_sha": "2376c6731e1215b1e22e584ef0cf71503deaf49d",
       "mode": "100644"
     },
     {
       "path": "Info.plist",
       "bytes": 2881,
-      "sha256": "b5e10b07b556d83d3c106e3bd537c15bf9a196543317fe7628f2c819a2c85fba",
-      "git_blob_sha": "c5a90739b0b3e396f7d4be514cce4323a6588e66",
+      "sha256": "88b234e354bafd6c3d2026fa1031c79abe10fa2775e5ecf85a01d6f69c40e25a",
+      "git_blob_sha": "29faa5c8b65fc93caa4e9c21e512df7e20ca0740",
       "mode": "100644"
     },
     {
@@ -151,16 +151,16 @@
     },
     {
       "path": "README.en.md",
-      "bytes": 78902,
-      "sha256": "aa2474f68fe6e556e0ea6f5637af5dae3834e4a649a3f3c85c14f6994ea826d2",
-      "git_blob_sha": "6957b3b8a82a0100b7066326e087309fe63f17e4",
+      "bytes": 80937,
+      "sha256": "bc1f23f8fa5663cd2246331452152c371684e7d7e14528ac37afe5cfe1a1efcd",
+      "git_blob_sha": "97ff7aa9812e6a0ee24116bf80d84426c75995af",
       "mode": "100644"
     },
     {
       "path": "README.md",
-      "bytes": 69943,
-      "sha256": "dcb61798388082517ad3b078b5344a3b60ba870dc15912373da23ae32ecdae44",
-      "git_blob_sha": "6bc5ed473570bce94a7b91b1678e2b1a7490ce10",
+      "bytes": 71791,
+      "sha256": "71a20ffa2c86e530574e6332f0e3a0fe9eff33322b73eb954e78b31b1c28e6e6",
+      "git_blob_sha": "6399cf119c67ccde9160ff4f161450809342339f",
       "mode": "100644"
     },
     {
@@ -168,6 +168,20 @@
       "bytes": 48822,
       "sha256": "62648fcea3be7a42b5450aefdabb9529e840d147a888511a8db32a9ca7f422b2",
       "git_blob_sha": "d78f0219ee93220761f1f3985c8ffd6a4b56fc44",
+      "mode": "100644"
+    },
+    {
+      "path": "Reports/0.2.3/character-720-vs-1080.png",
+      "bytes": 1404545,
+      "sha256": "3a22f37cc3478ee9c632cbc461c4849560314259d7abcfd43ecb4106721f2637",
+      "git_blob_sha": "0a3753e4c196b799395a9a84357cc10b4deb940a",
+      "mode": "100644"
+    },
+    {
+      "path": "Reports/0.2.3/corridor-720-vs-1080.png",
+      "bytes": 1078010,
+      "sha256": "1ebb2e9c80ce197d80a18d1e641143a8fe80eaa74c25b71e4b082a480b995fca",
+      "git_blob_sha": "a49ed1131fa1f660a6dd486f00c83940befa8cbe",
       "mode": "100644"
     },
     {
@@ -350,6 +364,13 @@
       "bytes": 2832,
       "sha256": "053b43e70dde1b6c9c1c70bf066be02141527711de33f8af55b7449c4bf25b88",
       "git_blob_sha": "86177dc6bede129cdaab31a360975f8df49a1c24",
+      "mode": "100644"
+    },
+    {
+      "path": "Reports/RELEASE-0.2.3.md",
+      "bytes": 3979,
+      "sha256": "c37d373264d042b4e502392ac99f03d2081b093abb3244493959cdbf95f72965",
+      "git_blob_sha": "ecfdbb6a3319392471dd4f68e380e53bd6b51cbc",
       "mode": "100644"
     },
     {
@@ -1263,6 +1284,90 @@
       "mode": "100644"
     },
     {
+      "path": "Runtime/dm/gfx/nvn/chart120/actual_timing.inc",
+      "bytes": 1654,
+      "sha256": "1fd6d4bf4daad298faf874e42ca4924c27f3f9ca9266c76f82c2b1166c32dcb6",
+      "git_blob_sha": "3935e04fe8145a95fb061e9ba01efbee879fd3d3",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/chart_config.h",
+      "bytes": 170,
+      "sha256": "1f8aca6f88a5259b6ff1aa007ba4f6f20faf02cfa57ece686b84fda21932dd46",
+      "git_blob_sha": "cf0764450a1a9562d9bea81686a8b0fabdd2b9f6",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/note_atlas_locales.inc",
+      "bytes": 1831,
+      "sha256": "e7e0816148e589266a5c1b5de48c3f49e8d90e9595eb7faa297202cbd93af6ad",
+      "git_blob_sha": "c0f60f293b27ddc1eec767fa5cf28ec7c25d97ce",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/note_clock.h",
+      "bytes": 1194,
+      "sha256": "a41364e09f5ac6f0bef192fd2853a8dff5a0432ab5d170fdbd5eb05c26adce20",
+      "git_blob_sha": "19bc42048f09f23bd0f7c6f8b8feefac8a2a2b1a",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/note_quad_resolver.inc",
+      "bytes": 5460,
+      "sha256": "97128aefbaced6f3136b3e387d9c748d8283b774ad5149614f37ced73d3d4817",
+      "git_blob_sha": "84467c9853f40d95d14b6128f8cf7c4144dbb68b",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/note_sprite_roles.h",
+      "bytes": 7004,
+      "sha256": "60acd1d6ebd5874e695f6b0094ad9b534ff9bca823a6a691e5a1c063c62af64c",
+      "git_blob_sha": "72d23ee6d168c5b5a534a259ead4c532b17771cd",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/pjdv_note_exchange.h",
+      "bytes": 1581,
+      "sha256": "b0aa15edd5e48eadec1af18ce8eb14a11f08a419b0fa36afd30f75cf5f9d9917",
+      "git_blob_sha": "a1793ea7b5d5de1abbfa266abadb4dfc480afe18",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/pjdv_note_snapshot.h",
+      "bytes": 1689,
+      "sha256": "5c3cc292fe9784e0f17d14dae931c3b965950850e64f9b3a242ec182ba6fceff",
+      "git_blob_sha": "4666790625143d4b82ec987f3d4dce38646f7479",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/record_notes.inc",
+      "bytes": 4820,
+      "sha256": "9775ef68442db157369669f22f841ea414b241af5384f3cab8acd767883f6c2b",
+      "git_blob_sha": "48748be20914b192aeb0bb7a373377bac0a6a112",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/replay_geometry.h",
+      "bytes": 949,
+      "sha256": "2cfa504f7cd83c0332064cc39a41430bbe5f3b67935641843f96e0a4a6c3c36d",
+      "git_blob_sha": "64ecaf8a0acbd813404f1f4a0115fa20bc9843dd",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/replay_geometry.inc",
+      "bytes": 22405,
+      "sha256": "879dca96882fbfa7492615c8b8e60619671161f24f0afeb896b81bf31d670fde",
+      "git_blob_sha": "c5d2ae2476a8ae394e2992a6cad4e7a8cb300d5b",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/chart120/target_ring.inc",
+      "bytes": 2830,
+      "sha256": "e21bf97f3cf036ccb2b9e1067e51829e63bc21ff778a15478fa097b31e7dedcb",
+      "git_blob_sha": "a473b73716eaa3922504ab14cb0bc1e83c517535",
+      "mode": "100644"
+    },
+    {
       "path": "Runtime/dm/gfx/nvn/dmsh_chain.h",
       "bytes": 115,
       "sha256": "c9dd7ae351f9a68b66ac0754b40c816654eaf85cfa8a693bd135e0b16ec820bd",
@@ -1271,9 +1376,9 @@
     },
     {
       "path": "Runtime/dm/gfx/nvn/hle_nvn.c",
-      "bytes": 120552,
-      "sha256": "f4ad7d8bebcb720cdabb3df38e21997a8a56a39f28d93edbbe8b875bea8af540",
-      "git_blob_sha": "7c234fa0947fd2b3f8389f0225cbcd7819715914",
+      "bytes": 121007,
+      "sha256": "b1beaa56fc38f99f29a7cc30c01df729061bea0b4ebc1e895b863ac3f0f68b3e",
+      "git_blob_sha": "dc07be44bf4f11387da4cc789c45c16ce55e0fa4",
       "mode": "100644"
     },
     {
@@ -1348,9 +1453,9 @@
     },
     {
       "path": "Runtime/dm/gfx/nvn/nvn_mtl.m",
-      "bytes": 715713,
-      "sha256": "52f634066287324a1c00fe2b68e54bf8d3654dbe29b3911533cb53ad6ec5c678",
-      "git_blob_sha": "d6c0dbef60d97115600315e3d1296de27ee9de5c",
+      "bytes": 728965,
+      "sha256": "5093373354ed2a2a1316f573c9d7fc8a6de3fe0565699ed94e841c61aa1b758f",
+      "git_blob_sha": "e67d4e7d88c0123bbe850b0037062374203c974e",
       "mode": "100644"
     },
     {
@@ -1439,9 +1544,9 @@
     },
     {
       "path": "Runtime/dm/gfx/nvn/pjdv_controller_glyph_dynamic.inc",
-      "bytes": 4039,
-      "sha256": "fda748936f3bcad521af6f3f42bf6d943cb92ed14dd6de18e28cbde946469968",
-      "git_blob_sha": "bcc3d7557400f8b0a2c05b30f90be17224b00c93",
+      "bytes": 4719,
+      "sha256": "64073bfb6478611dbf9c62aa9c6820ed86fb3b9096d202838ec7003c4c7ab107",
+      "git_blob_sha": "b120ad08b9ab1b99be6b9f55f28e7e3c4aaa291c",
       "mode": "100644"
     },
     {
@@ -1453,9 +1558,9 @@
     },
     {
       "path": "Runtime/dm/gfx/nvn/pjdv_controller_glyphs.inc",
-      "bytes": 10745,
-      "sha256": "664df4e5277155ea4f848ee76e4f842a37056bcbd5356b9c8927eb8635a2ccb0",
-      "git_blob_sha": "b51e07b5c17ebb0fd315c9b7341532a75ec4caa2",
+      "bytes": 11309,
+      "sha256": "8336f1565cd926fdb829c1478c7bde783503d1e2ee7b422212636c859c049b9c",
+      "git_blob_sha": "9b7c417410ca98e1d2b81dc7d9f597d9b5af69c8",
       "mode": "100644"
     },
     {
@@ -1470,6 +1575,13 @@
       "bytes": 3701,
       "sha256": "3c7178eeadef0148dc86e5c1ec6a1761100c50aad32364dc9d8ce86853f59762",
       "git_blob_sha": "87465fbffacb96daa4b455f33bbb93ed1d6ddbda",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/pjdv_fxaa.h",
+      "bytes": 960,
+      "sha256": "33099ed4f9333688a22d49e1d02fe1fda305b4083dcecdeb090231d0453631f1",
+      "git_blob_sha": "13678c0ba5e4a9ed4f1f48582baeb50189107da5",
       "mode": "100644"
     },
     {
@@ -1509,9 +1621,9 @@
     },
     {
       "path": "Runtime/dm/gfx/nvn/pjdv_internal_transfer.inc",
-      "bytes": 5128,
-      "sha256": "cd8e7a583df2bbfb782196af598cc42eff3eadd1f38b017e653fee8167302095",
-      "git_blob_sha": "eb5a18c0be9e32d2ca2744795eaef41f71fd4255",
+      "bytes": 5080,
+      "sha256": "d002b5ef955a69df2d66bfa9a1ce8f585045152aa406b28948437c4f5141e80a",
+      "git_blob_sha": "b56610c5869476a6e82cc65c8c0d8b993088202a",
       "mode": "100644"
     },
     {
@@ -1540,6 +1652,13 @@
       "bytes": 2635,
       "sha256": "81e6f21d45cdc09b1d5c41ed359ad081319c41b19273b5a35952a0c3a42ed78f",
       "git_blob_sha": "f1b5dda009c27a83fbe0b4401353b765ccead3bc",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/pjdv_priority_pso.inc",
+      "bytes": 6421,
+      "sha256": "1448ba5eb13ae032b31bf53c0e9f98e7e16d70960728d569279b478b9216c092",
+      "git_blob_sha": "bde4325849986f418019824c306a3b2f86afa90d",
       "mode": "100644"
     },
     {
@@ -1575,6 +1694,20 @@
       "bytes": 26079,
       "sha256": "3413d23ae04d46d61e8d8b66e64ca566a9052541f504fe8abe51759bbc5dfdaf",
       "git_blob_sha": "d7257f69963060f3eb3b9cfda6da1db3118e6d67",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/pjdv_scene_history.h",
+      "bytes": 2072,
+      "sha256": "51b75f07e590882ec4e6900d49d7f018e6b3776d8384a0d0bea1cc45be5628b7",
+      "git_blob_sha": "1631149e0349992d274fd505ce7306d67d2a7d79",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/gfx/nvn/pjdv_scene_history_copy.inc",
+      "bytes": 2680,
+      "sha256": "a55eda6a6bdf5290e9ab0bd9a1382a0c3eb5770e8226ca250cc4d31cd3693324",
+      "git_blob_sha": "a80ce68e3452ea4f5d7e23b9566866eb1e84fd64",
       "mode": "100644"
     },
     {
@@ -2524,9 +2657,9 @@
     },
     {
       "path": "Runtime/dm/host/hle_audio.c",
-      "bytes": 24835,
-      "sha256": "5fe8452313da85f25b1c4bf4f0589fc3913eaf58116d556543200b8852a7e2da",
-      "git_blob_sha": "57a12d8d57bed03329349ed54d17d454cd564f22",
+      "bytes": 24467,
+      "sha256": "296c93cff70cc92ac51c6d80d1a905ca8137f3f7f50e2383d56d349f0302d1f5",
+      "git_blob_sha": "650ebae578dd9db492a5198ab2f79726b80b2fd5",
       "mode": "100644"
     },
     {
@@ -2566,9 +2699,9 @@
     },
     {
       "path": "Runtime/dm/host/hle_fs.c",
-      "bytes": 88993,
-      "sha256": "a55476b3c1d98769b28e458d6e556daf07b402fd5ff6268841a482039eb87bf0",
-      "git_blob_sha": "e4b0c65c7c929f83245ddc060f66655503fa256e",
+      "bytes": 89946,
+      "sha256": "c280f471aa8b5afc1423e47d6cc300dc9926aa244575873f4dc80ef1435e70b1",
+      "git_blob_sha": "56aa798a7dbe7a836a81f551e0886ea4431829e8",
       "mode": "100644"
     },
     {
@@ -2685,9 +2818,9 @@
     },
     {
       "path": "Runtime/dm/host/hle_thread.c",
-      "bytes": 61759,
-      "sha256": "387c2b5e9b03fcd07e8f504c07f6edbce258dd27e2ef53f0b2a6e2d24ad21a77",
-      "git_blob_sha": "64450d18fa428512e752b5e9dbbbf53a33e9ebba",
+      "bytes": 61995,
+      "sha256": "539dbe996084dc81a64e35d23c53739c8f708c9ad6b0cd93485bedff8a352b77",
+      "git_blob_sha": "96d59ba4b4ad90268bf59746593115b960c70eec",
       "mode": "100644"
     },
     {
@@ -2726,6 +2859,13 @@
       "mode": "100644"
     },
     {
+      "path": "Runtime/dm/host/pjdv_adp_resolution.inc",
+      "bytes": 7517,
+      "sha256": "38997e3bbfef472ddcbd0c38b0b343c414ee19f2214e49cf07f02b7791e48068",
+      "git_blob_sha": "86e58bb46501f5caa9a5f24734977ff69f72fc1c",
+      "mode": "100644"
+    },
+    {
       "path": "Runtime/dm/host/pjdv_archive.h",
       "bytes": 799,
       "sha256": "dc908b430da510ff35175747eec2ed015f669e7e66ce5fa2ae8a1e8a2fd0ebea",
@@ -2755,16 +2895,16 @@
     },
     {
       "path": "Runtime/dm/host/pjdv_autoplay.inc",
-      "bytes": 2015,
-      "sha256": "7219379a504be7497dc037b10c2b2c147d49b62cd8a81ec1bb053c4a88db6358",
-      "git_blob_sha": "509525134308248276df4b6e4c74c9848b4c3511",
+      "bytes": 2274,
+      "sha256": "be43f535539a446732ea15166f71cd3da100be6ac2a797bc843e6b1a3da36631",
+      "git_blob_sha": "a8b2fa696ce557f98fa8fb53044ed18be07e4d32",
       "mode": "100644"
     },
     {
       "path": "Runtime/dm/host/pjdv_boot.c",
-      "bytes": 8822,
-      "sha256": "6e0b84d7b12d0c9d34254751b89fbdfa23018265d7f733a645efbe3d978e8612",
-      "git_blob_sha": "353b498da07ce3935d293648ee26268a4626600d",
+      "bytes": 9285,
+      "sha256": "255ebfaef496aa17c6ad23e7346949801e529e55147e3673f9f4227899d4327f",
+      "git_blob_sha": "a50c41f0236a21592465fcdc0a631440d96d0212",
       "mode": "100644"
     },
     {
@@ -2954,6 +3094,13 @@
       "bytes": 4459,
       "sha256": "31262e498c60a0e80084b47d31badf7206a6e765622fe79256b5bdd9a40abe52",
       "git_blob_sha": "cfac9a04e6c93b01e8b96f11537d8244aab7603d",
+      "mode": "100644"
+    },
+    {
+      "path": "Runtime/dm/host/tests/t_audio_lifecycle.c",
+      "bytes": 4463,
+      "sha256": "3d42f1073fda522e09be0844310152dddbf5b1e1f30f82020612595d004f138b",
+      "git_blob_sha": "11439747310fc53991aa603c865734b53221cf2f",
       "mode": "100644"
     },
     {
@@ -5792,6 +5939,13 @@
       "mode": "100644"
     },
     {
+      "path": "Scripts/test-audio-concurrency.sh",
+      "bytes": 1208,
+      "sha256": "0b127bdc50a6e68ab9a7461f08eea5f5cbfb73b0e9f86e5ffbf42b81f321f8fe",
+      "git_blob_sha": "fab08b37d2f124f59fa7c0904b942a23f982e70e",
+      "mode": "100644"
+    },
+    {
       "path": "Scripts/test-avc-contract.sh",
       "bytes": 662,
       "sha256": "bb5856bc5d9dac555f84925bfadfc79355c281a2e2d6c0161747e60ffe8158d6",
@@ -5905,9 +6059,9 @@
     },
     {
       "path": "Sources/App.swift",
-      "bytes": 74701,
-      "sha256": "b607d654562516c80be34a60f9d220fa33c29c4459fd2c6c15e97f76d074d2fe",
-      "git_blob_sha": "1d098bf5f2bcade39fec5061c14f9615eb3ffa3c",
+      "bytes": 83654,
+      "sha256": "6e34c6f8db6744ae5843f75b90b7d72f2f9756174eee102bc1957e53085ba774",
+      "git_blob_sha": "3caf0d31a278a7fe945de2a6caee6c968ffaa945",
       "mode": "100644"
     },
     {
@@ -5919,9 +6073,9 @@
     },
     {
       "path": "Sources/DisplayPolicy.swift",
-      "bytes": 6441,
-      "sha256": "668034b0df717b22db05034077cd9a06f5da386a2a8d446345fc18412ef8eeb3",
-      "git_blob_sha": "6524c33f6a5da36fb3b3b4581df1529c40f50f70",
+      "bytes": 6963,
+      "sha256": "793bde56b4bc7320162d242a9033d32d4c9702480eb5b0ba2250f2a3c7ce0888",
+      "git_blob_sha": "2e261a3d326a72de8332bbf8192cff4eb915b752",
       "mode": "100644"
     },
     {
@@ -5961,23 +6115,23 @@
     },
     {
       "path": "Sources/GuestImageLoader.c",
-      "bytes": 7097,
-      "sha256": "5786f0eb66e78a7d39e4a52986080740a7043c104477b1f7be5aa2bca0757040",
-      "git_blob_sha": "33f5dabc3c91917d1b9eaaf889f842807b0e2ddf",
+      "bytes": 9256,
+      "sha256": "99b0c5d023e350dee3e5672c7d4c546770403c9333adbd54b14a4406f04c9240",
+      "git_blob_sha": "12068248aa7c7679920f7a0f91b8fd92ec12a364",
       "mode": "100644"
     },
     {
       "path": "Sources/GuestMetalBridge.m",
-      "bytes": 777,
-      "sha256": "3b0ccbc5b4b9d9d25a2fc40f821846f8d3863cd9a7dc6c52606c0b2b28fa44fa",
-      "git_blob_sha": "646763b2c8943c6216bf0a765be6b8f19c2cc992",
+      "bytes": 1402,
+      "sha256": "6a482926c35153158ba1f7db85217e42e22b7fb61bbb4dcb064664adcbc92f81",
+      "git_blob_sha": "2299a6e5273112e520b930cd34cb14892936c8cf",
       "mode": "100644"
     },
     {
       "path": "Sources/GuestRuntime.swift",
-      "bytes": 12621,
-      "sha256": "8f61ddc4235cfde2e619a9da69e9d71e83281ac046095ef9ed1b3381b708c5ca",
-      "git_blob_sha": "55c40ad501b3f4b7ddaac0fd3b543db55c544b6b",
+      "bytes": 13327,
+      "sha256": "2214e2b8ddb5887e52f4008229bb4f12d069e9d44093e8cb0d7ee49d408ba689",
+      "git_blob_sha": "2109ea9263a4d2e45999da2fb63aeff901369332",
       "mode": "100644"
     },
     {
@@ -5996,16 +6150,23 @@
     },
     {
       "path": "Sources/LauncherInterface.swift",
-      "bytes": 16543,
-      "sha256": "5c45f16a0df3689a2b64efac208034815dfc4bdc0c73928156d7265c2f693770",
-      "git_blob_sha": "cf6a48d1979134eb4112622c1545834834a937f9",
+      "bytes": 17545,
+      "sha256": "9ddd20814124d6a7dda12511d63112ff4c6578c07e836b1597fea0a6d2aac33c",
+      "git_blob_sha": "d01821637532343ea9e83d11284dfbb7025f2d10",
       "mode": "100644"
     },
     {
       "path": "Sources/MacLifecycle/PJDVMacLifecycle.m",
-      "bytes": 14933,
-      "sha256": "1cb9d022f34514a47c3255be0848bc0b8c561dc883c11c0a00bd7f29e6f5e968",
-      "git_blob_sha": "698513c235ba230b17fb9b66c7ec6b473f0d4785",
+      "bytes": 17476,
+      "sha256": "307d2d579bfc83c002d4bd56cdbfa3829c81c09ddb5f79e38c7055f10c1e60bf",
+      "git_blob_sha": "7654145fd5a5f8243c46beb2dfa73513a9273c77",
+      "mode": "100644"
+    },
+    {
+      "path": "Sources/MacLifecycle/PJDVWindowGeometry.h",
+      "bytes": 1427,
+      "sha256": "d578bb1e2e659116c1780b773c9dba04cea74837772a68c9347509ccb4e19098",
+      "git_blob_sha": "0d90fb4496bc19bad95a155cabf86ef4865db194",
       "mode": "100644"
     },
     {
@@ -6038,9 +6199,9 @@
     },
     {
       "path": "Sources/ModFormats.swift",
-      "bytes": 35690,
-      "sha256": "3f7ad4f9c8a27b99b737ce9a4ef60a9a064cb24d10c06ec4f578806d7c68f7e2",
-      "git_blob_sha": "03d52c6ed90b2ee85a07e1c22620e855dd260cfb",
+      "bytes": 35865,
+      "sha256": "9bb9a5237af260c8305de28695e944bbbc0663d8505538a25be6554928b663fb",
+      "git_blob_sha": "aca6be0905e032a944493e0da67e175715727aae",
       "mode": "100644"
     },
     {
@@ -6066,9 +6227,9 @@
     },
     {
       "path": "Sources/ModPackage.swift",
-      "bytes": 45969,
-      "sha256": "231098c45c7d904caa3efd2851b525b556a5d8d353fa7dbfb94da0d4090cbf4f",
-      "git_blob_sha": "d283b9e22b76e4ddf29ef19dedd7f0ba9f53d215",
+      "bytes": 46835,
+      "sha256": "59edb3b135f0552df8eaa387c10a57dca5579988b7302fdddf3322c959a643fb",
+      "git_blob_sha": "e902ea3e1d1c9528625445618a78af45ef415179",
       "mode": "100644"
     },
     {
@@ -6143,9 +6304,9 @@
     },
     {
       "path": "Sources/ResourceImportController.swift",
-      "bytes": 31772,
-      "sha256": "077527d94d4c8531be1689ff86faffd8d08128364564081049fb26e0de9adca4",
-      "git_blob_sha": "d8c456f75a11e94f196813d2d078a12bcdfe85ae",
+      "bytes": 31774,
+      "sha256": "db14210d0948d1d9d2f7e13593c6afe1d4445c1a1ecd9fdbad8c08bbfdda8bc6",
+      "git_blob_sha": "46102bda2b27f5355aa055aa7cce3d5e0b2580ba",
       "mode": "100644"
     },
     {
@@ -6178,9 +6339,9 @@
     },
     {
       "path": "Sources/SongRenderProfile.swift",
-      "bytes": 9863,
-      "sha256": "96f01ab53c9bb138125bb64df19ace3c04ba91570b3ce558c9bfb2ef6e7e510c",
-      "git_blob_sha": "d7cd532912fa8507fbaa29b3e39596d9397f2be1",
+      "bytes": 13857,
+      "sha256": "5d239dda1e60c7457292e18811900aed6308be989e81b48e1aaa5df519442cd6",
+      "git_blob_sha": "1e298120d30f7c79a2c0b60565e2622c1cbaeaa5",
       "mode": "100644"
     },
     {
@@ -6226,6 +6387,20 @@
       "mode": "100644"
     },
     {
+      "path": "Tests/ADPRead/main.c",
+      "bytes": 7585,
+      "sha256": "0bf06f10a1384250fda730c6a35038665816fe0f089f67d7cb77051c9ce08a8c",
+      "git_blob_sha": "d453f3361ab8997a9bf1e1bcbf8d4f4e581b51b6",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/ADPRead/run.py",
+      "bytes": 5399,
+      "sha256": "e72b44666f0879d551ac4176b07afffd4d1356232f5048d02f163fc9faede400",
+      "git_blob_sha": "713eaa7222f8fbefdad3aeaca3de3cae5102a6f8",
+      "mode": "100644"
+    },
+    {
       "path": "Tests/AppLanguage/main.swift",
       "bytes": 651,
       "sha256": "72ac497ec98574fe45d781b71cb2b2315d9e600132fa68cbc7c7203b62d1a792",
@@ -6247,6 +6422,27 @@
       "mode": "100644"
     },
     {
+      "path": "Tests/ChartRefresh/display_clock.c",
+      "bytes": 1427,
+      "sha256": "4bef65dd298786125c29ec84826d2135e441459b273622438666a1e9ef4a8683",
+      "git_blob_sha": "63f2cc52f7b4a2e896346d5add366e9f452178c3",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/ChartRefresh/run.sh",
+      "bytes": 460,
+      "sha256": "0c35877e5caedc761a8d2a6782070339793205b089f72d3512180a1e7943fd02",
+      "git_blob_sha": "a2667731feb68632b75751fe03454ae5c544d0eb",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/ChartRefresh/snapshots.c",
+      "bytes": 1583,
+      "sha256": "b473bcc3ee2c0200ffa93e08a410c9efd6d17ffed89987a6c8a3d144e9da4656",
+      "git_blob_sha": "2181b8b818f526cf7e4c0370fe4d60f4531a044d",
+      "mode": "100644"
+    },
+    {
       "path": "Tests/ControllerGlyphs/main.swift",
       "bytes": 1013,
       "sha256": "2cd29a4aa4650a01fcbbe1859be2ea4c8b16e60769cb2227d9b15dd94513d5d3",
@@ -6262,9 +6458,9 @@
     },
     {
       "path": "Tests/DisplayPolicy/main.swift",
-      "bytes": 14318,
-      "sha256": "a47d3c39465362468d1f7d55aecc5409944f0654169cca0f22927fd407e9a10e",
-      "git_blob_sha": "c825f450fed7db7e2f6f29816edf2fc80597a2be",
+      "bytes": 12764,
+      "sha256": "91a144c7265eca4ca25de68b5d5281bff3129c37fd5f188f5b7af1ecf0518a41",
+      "git_blob_sha": "b7f955b7fa00fb85aa70e46b1b158298737e7292",
       "mode": "100644"
     },
     {
@@ -6324,10 +6520,31 @@
       "mode": "100644"
     },
     {
+      "path": "Tests/InternalFramebuffer/fxaa.c",
+      "bytes": 1696,
+      "sha256": "f30e7ec41233becce32fb7fe33f008b25a250094b4cfb3ca85b75186353c6cc0",
+      "git_blob_sha": "48457e609a4dd12a683f66c070877e38e1ee9d28",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/InternalFramebuffer/scene_history.m",
+      "bytes": 6032,
+      "sha256": "304b6671f31fe237b925bf0b732138e82d45e55663e4db778a260418ec4b85f0",
+      "git_blob_sha": "cf041f6b8fe32a50dd5fb64c08ea5e80661244cb",
+      "mode": "100644"
+    },
+    {
       "path": "Tests/InternalFramebuffer/transfer.m",
-      "bytes": 7098,
-      "sha256": "84ea762b7cad5b6e037715f22199d4e0d589b6be100890340b56e2d4c31f8ae0",
-      "git_blob_sha": "ec8ff6e01e4aa1e869b57a7bc590c3052f1ec52d",
+      "bytes": 7169,
+      "sha256": "9e8256dc6c985dd6800ff256e7a9220d420d41b36b20ef2935c0c3ba7a9c6704",
+      "git_blob_sha": "2b44062feb624033fdc25beaf9501c75087e3d87",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/MacWindow/geometry.m",
+      "bytes": 1889,
+      "sha256": "104bf8fa3b576e0f8c5cb51dffc4d4f575cfe712b7cdc9ebd68e50eef677a438",
+      "git_blob_sha": "d48ae0cc6f9b574dcfb7c43df170509d4ec0bce0",
       "mode": "100644"
     },
     {
@@ -6353,9 +6570,9 @@
     },
     {
       "path": "Tests/ModComposition/main.swift",
-      "bytes": 21031,
-      "sha256": "fc002a09d775b4094f27c6bbbe96411e34f47ef59948d3dfedd9f0915713f0ca",
-      "git_blob_sha": "49b07f60c728978e8a77779122fe00c3d1aca1fd",
+      "bytes": 21890,
+      "sha256": "b4484f876c161ae98137abee05e1046fd6644dac23580b24e3f4a7fa58e33470",
+      "git_blob_sha": "c632cd357d318716f63ee56dc46645a47429be53",
       "mode": "100644"
     },
     {
@@ -6395,9 +6612,9 @@
     },
     {
       "path": "Tests/ModPackages/main.swift",
-      "bytes": 3921,
-      "sha256": "fe362bff1e974ed8ccce9c265e3601cc28d16c6330ff18324598118f2619bbea",
-      "git_blob_sha": "d17e109f7d3a41b64afc390814f1bd29cd032f14",
+      "bytes": 4876,
+      "sha256": "bf9cc864ff4a257a35a6d489d18ad54a171b5b3432cf2b703a3d4ed805c448f8",
+      "git_blob_sha": "628e5049fe5efed07cf21929d0c70d876747c101",
       "mode": "100644"
     },
     {
@@ -6521,9 +6738,16 @@
     },
     {
       "path": "Tests/SessionOwnership/check.swift",
-      "bytes": 7286,
-      "sha256": "67f0e08b2d2faf86f03dbcdf59b210e0c3d9d7ea8f2a98f9e52d1d05b1d64728",
-      "git_blob_sha": "08ab147dc3f0b091cf28afbfea79d067d34b3620",
+      "bytes": 7733,
+      "sha256": "41d6b67420064a0d7e3e8ad041c15e4c5886ee866735f35f5611cdd4f2fd0155",
+      "git_blob_sha": "7d2de1587f8332e532f01657c8a361b92f1bc951",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SessionOwnership/check_sleep.py",
+      "bytes": 1121,
+      "sha256": "266fdbf305bcb98c15e96c9b2a278c8c20607c6d8631b5fa0932ddddc89ed98f",
+      "git_blob_sha": "56e9b2a13ee6b6c50f1f86893bffa023f41826a7",
       "mode": "100644"
     },
     {
@@ -6535,9 +6759,16 @@
     },
     {
       "path": "Tests/SessionOwnership/run.py",
-      "bytes": 1668,
-      "sha256": "e82e96ae57eb2f77b5535e497c827e3126ac54c0d58a8cdb0e44e351d89735d6",
-      "git_blob_sha": "c4a7056a8a3eecdd4c2912d35b035de3eb4955c4",
+      "bytes": 1826,
+      "sha256": "91b19762ea29baab54f057709f3ab34583bbdd19f91a179c9565bc5fbb41a4ca",
+      "git_blob_sha": "d41e5df3f9972196a96d66dd7a61aa09b953ab58",
+      "mode": "100644"
+    },
+    {
+      "path": "Tests/SessionOwnership/sleep_deadline.c",
+      "bytes": 2138,
+      "sha256": "a73e2e9c776befb1c871a4bcd864d80888a671025276a942a747f67ba6b37ea5",
+      "git_blob_sha": "81d4bbe0ff3b0130c50f5a3a7b9afdf0ab3b74bf",
       "mode": "100644"
     },
     {
@@ -6549,9 +6780,9 @@
     },
     {
       "path": "Tests/SongRenderProfile/main.swift",
-      "bytes": 13354,
-      "sha256": "cd4a212d35b2accbd1af06b41e50af10b47f3be052718907ebf95e2201c88761",
-      "git_blob_sha": "45ef6a46c8299e611c1bce29b3961b895243ba16",
+      "bytes": 17980,
+      "sha256": "6b9358bd31a77f6a1749edf445a5bcc6642be058d4db2600c9ce241782d260b7",
+      "git_blob_sha": "5664ba502a868b4f3a87d0b8f07ab558148230b5",
       "mode": "100644"
     },
     {
@@ -15978,44 +16209,44 @@
     },
     {
       "path": "Tools/release/README-iOS-update.txt",
-      "bytes": 1738,
-      "sha256": "0a9a47fba15b97ee7ba8f593314d77d08142a213299b7a5beeb0c21baa6fdc44",
-      "git_blob_sha": "6cba44f1c413eddc56d1799393f44503773e5f89",
+      "bytes": 2030,
+      "sha256": "833d81ee43bf1118cc9c05589363e979145e11f2ec90829b908ff906b3496874",
+      "git_blob_sha": "f975f82d017565fca1aa2b4bf0312564b9e27a42",
       "mode": "100644"
     },
     {
       "path": "Tools/release/README-mac-update.txt",
-      "bytes": 1941,
-      "sha256": "c7bb159427779551f1c7043b9f3ec1b0c963fab8a854ac71b13cf7837d33d306",
-      "git_blob_sha": "cb185ab1f2126aa7e5bd957c78f997d5ff3916cd",
+      "bytes": 2233,
+      "sha256": "93154be5d2b8145559c736737219590a2a94d542a25f83dbf2058e2719778cb4",
+      "git_blob_sha": "1cb4c448edc52eaa580df8046e7d132e911fb1c7",
       "mode": "100644"
     },
     {
       "path": "Tools/release/Update-PJDVM39-Mac.command",
       "bytes": 659,
-      "sha256": "0c651fc92868cd086cde960954fd90e09158d8f556b02d16db797615546444da",
-      "git_blob_sha": "628f2761447524c25c6d17176d6917f9c1b263dc",
+      "sha256": "aee24da80cd8558ce345e0f7171f1120034535accc0e5b4e6cd7912c95f28b91",
+      "git_blob_sha": "2fd20475b99f97b068d24e084b6de2f4356deeab",
       "mode": "100755"
     },
     {
       "path": "Tools/release/pjdv_host_update.py",
       "bytes": 10480,
-      "sha256": "193a2aabc5fdbf03e3e9c788366b22dc414c7bac53a5bcaace8aae4ce621b9b7",
-      "git_blob_sha": "56839b00c5e77b1165857450f6d5695906fdbcbe",
+      "sha256": "61026f3aed7ee9c35660bdebb47e10601600ab3b9259e5d8d1a877c9a161beb2",
+      "git_blob_sha": "8052d24255e63c5ac2658455dbb6e210c3fb845b",
       "mode": "100644"
     },
     {
       "path": "Tools/release/pjdv_ios_update.py",
       "bytes": 3881,
-      "sha256": "4379ef8659085c11eb74fe793443493cf32c12e63f65900b8e452f944b5112e6",
-      "git_blob_sha": "d08dac5512655984296badea71f685bfbfb6907e",
+      "sha256": "57336fb87381011f0e520fc4ebdeb3146de0ad85e53981514a0b6ee997e8e001",
+      "git_blob_sha": "d7cd99d44a4d1f51284009bea9978367911b0bde",
       "mode": "100644"
     },
     {
       "path": "Tools/release/pjdv_macos_update.py",
       "bytes": 4487,
-      "sha256": "86d80b0ed0751580f380c4153d6f9d0db82169a640fbe08710b42a8cf8000354",
-      "git_blob_sha": "aaa1d750a202b99f312ebd11bff98bb2b8953876",
+      "sha256": "dd224762ec3e4a5e0a6626cd0af880aac9863d30507044c06e042d1e80faf86f",
+      "git_blob_sha": "881be6f09dea8d034da9b18477d5b8d95e42c8c6",
       "mode": "100644"
     },
     {
@@ -16161,6 +16392,12 @@
     "report": "Reports/RELEASE-0.2.2.md",
     "checked_hardware": "M3 Max Mac",
     "tested_feature": "Localized MORE MORE JUMP! costume names with Google Sans selected; X Song Pack song selection",
+    "distribution": "source and offline host-only differential updates from 0.2.0 build 1"
+  },
+  "release_0_2_3_QA": {
+    "report": "Reports/RELEASE-0.2.3.md",
+    "checked_hardware": "M3 Max Mac",
+    "tested_feature": "Ghost Rule EXTREME at 720p and 1080p, frame pacing and optional 120 Hz chart drawing",
     "distribution": "source and offline host-only differential updates from 0.2.0 build 1"
   }
 }
