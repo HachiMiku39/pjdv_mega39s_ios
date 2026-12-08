@@ -25,6 +25,7 @@ struct AvailableRelease: Codable, Equatable {
     let tag: String
     let version: AppReleaseVersion
     let page: URL
+    let installer: URL?
 }
 
 enum ReleaseUpdateResult {
@@ -40,7 +41,7 @@ enum ReleaseUpdatePolicy {
         url.path.hasPrefix("/" + repository + "/releases/tag/")
     }
     private struct Release: Decodable {
-        struct Asset: Decodable { let name: String; let state: String }
+        struct Asset: Decodable { let name: String; let state: String; let browser_download_url: URL? }
         let tag_name: String, html_url: URL, draft: Bool
         let assets: [Asset]
     }
@@ -50,9 +51,15 @@ enum ReleaseUpdatePolicy {
         // The releases list includes both stable releases and public previews.
         // Require an uploaded asset for this platform and compare versions numerically.
         return releases.compactMap { row -> AvailableRelease? in
-            guard !row.draft, let version = AppReleaseVersion(tag: row.tag_name), releasePage(row.html_url),
-                  row.assets.contains(where: { $0.state == "uploaded" && $0.name.hasPrefix("PJDVM39-") && $0.name.hasSuffix(assetExtension) }) else { return nil }
-            return AvailableRelease(tag: row.tag_name, version: version, page: row.html_url)
+            let tag = row.tag_name
+            guard !row.draft, let version = AppReleaseVersion(tag: tag),
+                  row.html_url.absoluteString == "https://github.com/" + repository + "/releases/tag/" + tag,
+                  let asset = row.assets.first(where: { $0.state == "uploaded" && $0.name.hasPrefix("PJDVM39-") && $0.name.hasSuffix(assetExtension) }) else { return nil }
+            // Only offer direct downloads from the matching release in this repository.
+            let expected = URL(string: "https://github.com/" + repository + "/releases/download/" + tag)?
+                .appendingPathComponent(asset.name)
+            let direct = !asset.name.contains("/") && asset.browser_download_url == expected ? expected : nil
+            return AvailableRelease(tag: tag, version: version, page: row.html_url, installer: direct)
         }.max { $0.version < $1.version }
     }
 }

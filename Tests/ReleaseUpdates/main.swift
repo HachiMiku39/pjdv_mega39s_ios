@@ -13,6 +13,23 @@ precondition(newest?.version==v("v0.1.5b24"))
 precondition(!ReleaseUpdatePolicy.releasePage(URL(string:"http://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/x")!))
 print("PASS numeric tags, preview releases, platform assets, drafts and foreign-link rejection")
 
+let releasePage = "https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/"
+let testTag = "v0.3.0b2"
+let ipaName = "PJDVM39-0.3.0b2-iOS-unsigned.ipa"
+let ipaURL = releasePage + "download/" + testTag + "/" + ipaName
+func installTarget(_ download: String, asset: String = ipaName, pageTag: String = testTag) throws -> AvailableRelease? {
+    let entry: [String: Any] = ["tag_name": testTag, "html_url": releasePage + "tag/" + pageTag, "draft": false,
+                                "assets": [["name": asset, "state": "uploaded", "browser_download_url": download]]]
+    return try ReleaseUpdatePolicy.newest(payload([entry]), assetExtension: ".ipa")
+}
+let exact = try installTarget(ipaURL), external = try installTarget("https://example.org/" + ipaName)
+let wrongTag = try installTarget(ipaURL, pageTag: "v0.3.0b1")
+let deltaOnly = try installTarget(ipaURL, asset: "PJDVM39-0.3.0b2-macOS-from-0.3.0b1.delta")
+precondition(exact?.installer?.absoluteString == ipaURL)
+precondition(external?.installer == nil && external?.page == exact?.page)
+precondition(wrongTag == nil && deltaOnly == nil)
+print("PASS iOS full IPA for exact repository and release, fallback to release page for other hosts, no Mac delta")
+
 final class MockURL: URLProtocol {
     static let lock = NSLock()
     static var requests = [URLRequest]()

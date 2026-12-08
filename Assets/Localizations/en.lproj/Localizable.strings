@@ -460,3 +460,6 @@
 "性能测试无法读取当前游戏存档。请关闭 AutoPlay，正常进入游戏并保存后再试。" = "The benchmark could not read this game save. Turn off AutoPlay, start the game normally and save before trying again.";
 "旧版采样，请重新测试以评估画质" = "Prior sampling method. Run the test again to assess graphics quality.";
 "最近有效评级 · %@" = "Last valid rating · %@";
+"检查 Mac 更新…" = "Check for Mac updates…";
+"请用原签名身份覆盖安装新版 IPA，以保留游戏数据。" = "Install the new IPA over the existing app using the same signing identity to keep your game data.";
+"下载完整安装包" = "Download full installer";

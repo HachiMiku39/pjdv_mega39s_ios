@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import "PJDVWindowGeometry.h"
+#import <Sparkle/Sparkle.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <IOKit/IOKitLib.h>
 #import <IOKit/graphics/IOGraphicsTypes.h>
@@ -17,13 +18,43 @@
 @protocol PJDVMacTermination
 + (void)terminateApplication;
 @end
+@protocol PJDVMacUpdates
++ (BOOL)startUpdaterWithInstallPermission:(BOOL (^)(void))permission;
++ (BOOL)checkForUpdates;
+@end
 @protocol PJDVMacFileSelection
 + (void)chooseLocalItemWithTitle:(NSString *)title directory:(BOOL)directory
                      completion:(void (^)(NSURL * _Nullable))completion;
 @end
-@interface PJDVMacLifecycle : NSObject <PJDVMacTermination, PJDVMacFileSelection, PJDVMacHardware, PJDVMacDisplay>
+@interface PJDVMacLifecycle : NSObject <PJDVMacTermination, PJDVMacFileSelection, PJDVMacHardware, PJDVMacDisplay, PJDVMacUpdates>
 + (void)terminateApplication;
 @end
+
+// All callbacks from SPUUpdater and the launcher are on the main thread.
+@interface PJDVUpdateSession : NSObject <SPUUpdaterDelegate>
+@property (copy) BOOL (^permission)(void);
+@property (strong) SPUStandardUpdaterController *controller;
+@end
+
+@implementation PJDVUpdateSession
+- (BOOL)allowUpdateWithError:(NSError **)error {
+    if (self.permission && self.permission()) return YES;
+    if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil];
+    return NO;
+}
+- (BOOL)updater:(SPUUpdater *)updater mayPerformUpdateCheck:(SPUUpdateCheck)check error:(NSError **)error {
+    return [self allowUpdateWithError:error];
+}
+- (BOOL)updater:(SPUUpdater *)updater shouldProceedWithUpdate:(SUAppcastItem *)item
+    updateCheck:(SPUUpdateCheck)check error:(NSError **)error {
+    return [self allowUpdateWithError:error];
+}
+- (BOOL)updaterShouldRelaunchApplication:(SPUUpdater *)updater {
+    // Sparkle rechecks this immediately before it instructs its installer to quit the app.
+    return [self allowUpdateWithError:NULL];
+}
+@end
+static PJDVUpdateSession *updateSession;
 
 static BOOL PJDVIsDocumentWindow(NSWindow *window) {
     return window && window.screen && ![window isKindOfClass:NSPanel.class] &&
@@ -155,6 +186,34 @@ static void PJDVSizeDocumentWindow(NSWindow *window, BOOL centerOnScreen) {
 }
 
 @implementation PJDVMacLifecycle
++ (BOOL)startUpdaterWithInstallPermission:(BOOL (^)(void))permission {
+    if (!NSThread.isMainThread || !permission) return NO;
+    if (updateSession) {
+        updateSession.permission = permission;
+        return YES;
+    }
+    PJDVUpdateSession *session = [PJDVUpdateSession new];
+    session.permission = permission;
+    session.controller = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:NO
+                                                                       updaterDelegate:session
+                                                                    userDriverDelegate:nil];
+    SPUUpdater *updater = session.controller.updater;
+    NSError *error = nil;
+    if (![updater startUpdater:&error]) {
+        NSLog(@"PJDV update service unavailable: %@", error.localizedDescription);
+        return NO;
+    }
+    updateSession = session;
+    if (updater.automaticallyChecksForUpdates && permission()) [updater checkForUpdatesInBackground];
+    return YES;
+}
+
++ (BOOL)checkForUpdates {
+    if (!NSThread.isMainThread || !updateSession) return NO;
+    SPUUpdater *updater = updateSession.controller.updater;
+    if (updater.canCheckForUpdates && [updateSession allowUpdateWithError:NULL]) [updater checkForUpdates];
+    return YES;
+}
 + (NSString *)windowSizePreset {
     NSString *preset = [NSUserDefaults.standardUserDefaults stringForKey:@"macWindowPhysicalSize"];
     return [@[@"720p", @"1080p", @"1440p", @"screen", @"2160p"] containsObject:preset ?: @""] ? preset : @"1080p";

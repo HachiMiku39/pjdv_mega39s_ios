@@ -5,6 +5,10 @@ import AVFAudio
 import Darwin
 
 #if targetEnvironment(macCatalyst)
+@objc(PJDVMacUpdates) private protocol MacUpdatesPlugin {
+    @objc(startUpdaterWithInstallPermission:) static func startUpdater(withInstallPermission canInstall: @escaping () -> Bool) -> Bool
+    @objc(checkForUpdates) static func checkForUpdates() -> Bool
+}
 @objc(PJDVMacHardware) private protocol MacHardwarePlugin { static func hardwareSnapshot() -> [String: NSNumber] }
 @objc(PJDVMacDisplay) private protocol MacDisplayPlugin {
     static func displaySnapshot() -> [String: NSNumber]
@@ -1235,6 +1239,9 @@ final class HostLaunchController: UIViewController {
     private let inboxStatus=UILabel()
     private let updates = UIButton(type: .system)
     private var availableUpdate: AvailableRelease?
+    #if targetEnvironment(macCatalyst)
+    private var macUpdates: MacUpdatesPlugin.Type?
+    #endif
     private var resourceGeneration = 0
     private var launcherInterface: LauncherInterface?
     init(message: String = "", benchmark: SongBenchmarkAttempt? = nil) {
@@ -1361,6 +1368,19 @@ final class HostLaunchController: UIViewController {
         }
     }
     private func checkUpdates(force: Bool = false) {
+        #if targetEnvironment(macCatalyst)
+        if let plugin = MacDisplay.plugin as? MacUpdatesPlugin.Type,
+           plugin.startUpdater(withInstallPermission: {
+               guard LabController.sessions.current == nil, guestSessionPhase() == 0 else { return false }
+               let launchers = UIApplication.shared.connectedScenes.compactMap { ($0.delegate as? SceneDelegate)?.window?.rootViewController }
+               return !launchers.isEmpty && launchers.allSatisfy { $0 is HostLaunchController && $0.presentedViewController == nil }
+           }) {
+            macUpdates = plugin
+            updates.isEnabled = true
+            updates.setTitle(L("检查 Mac 更新…"), for: .normal)
+            return
+        }
+        #endif
         updates.isEnabled = false
         updates.setTitle(L("正在检查 GitHub 更新…"), for: .normal)
         ReleaseUpdateChecker.shared.check(force: force) { [weak self] result in
@@ -1373,9 +1393,14 @@ final class HostLaunchController: UIViewController {
                 guard self.view.window != nil, self.presentedViewController == nil,
                       !ReleaseUpdateChecker.promptedTags.contains(release.tag) else { return }
                 ReleaseUpdateChecker.promptedTags.insert(release.tag)
-                let alert = UIAlertController(title: L("发现新版本"), message: LF("GitHub 已发布 %@，当前版本为 %@。", release.tag, AppReleaseVersion.current.label), preferredStyle: .alert)
+                var message = LF("GitHub 已发布 %@，当前版本为 %@。", release.tag, AppReleaseVersion.current.label)
+                #if !targetEnvironment(macCatalyst)
+                message += "\n" + L("请用原签名身份覆盖安装新版 IPA，以保留游戏数据。")
+                #endif
+                let alert = UIAlertController(title: L("发现新版本"), message: message, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: L("稍后"), style: .cancel))
-                alert.addAction(UIAlertAction(title: L("查看更新"), style: .default) { _ in UIApplication.shared.open(release.page) })
+                let title = release.installer == nil ? L("查看更新") : L("下载完整安装包")
+                alert.addAction(UIAlertAction(title: title, style: .default) { _ in UIApplication.shared.open(release.installer ?? release.page) })
                 self.present(alert, animated: true)
             case .current: self.updates.setTitle(LF("未发现更新版本：%@ · 点击重新检查", AppReleaseVersion.current.label), for: .normal)
             case .unavailable: self.updates.setTitle(L("暂时无法检查更新 · 点击重试；游戏可正常启动"), for: .normal)
@@ -1384,7 +1409,15 @@ final class HostLaunchController: UIViewController {
         }
     }
     @objc private func updatePressed() {
-        if let release = availableUpdate, ReleaseUpdatePolicy.releasePage(release.page) { UIApplication.shared.open(release.page) }
+        #if targetEnvironment(macCatalyst)
+        if let plugin = macUpdates {
+            if !plugin.checkForUpdates(), let releasePage = URL(string: "https://github.com/" + ReleaseUpdatePolicy.repository + "/releases/latest") {
+                UIApplication.shared.open(releasePage)
+            }
+            return
+        }
+        #endif
+        if let release = availableUpdate, ReleaseUpdatePolicy.releasePage(release.page) { UIApplication.shared.open(release.installer ?? release.page) }
         else { checkUpdates(force: true) }
     }
     private func refreshResources() {

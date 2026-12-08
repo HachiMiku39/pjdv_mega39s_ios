@@ -1,8 +1,14 @@
 # 源码与构建 · 2026-12-08
 
-本仓库提供 PJDV M39 0.3.0b1 的 Swift／UIKit 宿主、Mac 辅助组件、NVN → Metal／Horizon 兼容层、构建工具和测试。完整链接需要自行准备下列本地构建输入。
+本仓库提供 PJDV M39 0.3.0b2 的 Swift／UIKit 宿主、Mac 辅助组件、NVN → Metal／Horizon 兼容层、构建工具和测试。完整链接需要自行准备下列本地构建输入。
 
-The repository contains the Swift/UIKit host, Mac helpers, NVN-to-Metal and Horizon runtime, build tools and tests for PJDV M39 0.3.0b1. The full app requires the local build inputs described below.
+The repository contains the Swift/UIKit host, Mac helpers, NVN-to-Metal and Horizon runtime, build tools and tests for PJDV M39 0.3.0b2. The full app requires the local build inputs described below.
+
+## Preparing a GitHub release / 制作发行包
+
+每个版本都发布完整 DMG 和未签名 IPA。发布工具另外生成 Mac 差分，并实际应用到上一版 App，校验重建内容和签名。构建号持续递增。生成命令、签名、公网校验和启用更新源的顺序见[发布流程](Tools/release/SPARKLE-RELEASE.md)。
+
+Each release provides a full DMG and unsigned IPA. The release tool also applies each Mac delta to its predecessor and verifies the reconstructed app and its signature. Build numbers increase across releases. Follow the [release workflow](Tools/release/SPARKLE-RELEASE.md) to package, sign, verify the public downloads and enable the feed.
 
 ## 源码目录
 

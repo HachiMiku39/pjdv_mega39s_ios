@@ -2,6 +2,16 @@
 
 [简体中文](README.md) | **English**
 
+## Installation and updates
+
+Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases). Starting with 0.3.0b2, each release provides a complete macOS DMG and iPhone/iPad IPA. After a fresh install, import your own XCI and keys in the launcher.
+
+| Platform | How to install or update |
+| --- | --- |
+| Apple Silicon Mac | Open the DMG, quit the existing app and drag `PJDVM39.app` to the same location. Choose Replace and launch the installed copy. Users on 0.3.0b1 or earlier need to do this once. |
+| Mac running 0.3.0b2 or later | The launcher checks automatically. You can also select **Check for Mac updates…**. When you accept an update, the updater prefers a delta for the installed build and falls back to the full download if a matching delta is unavailable or fails validation. Return to the launcher to install and relaunch. |
+| iPhone or iPad | Download the full unsigned IPA and sign it with the same team and application identifier. Install over the existing app to retain imported resources, mods and saves. Back up important saves first. |
+
 ## 0.3.0b1 · Ghost Rule full-song benchmark
 
 Open **Home → Experiments → Performance test → Start test**. The app selects the highest available Ghost Rule chart in your library and plays it through to the results screen using AutoPlay and a temporary save. After a first import, turn AutoPlay off and play normally until the game creates a save. Keep the game in the foreground. The benchmark starts at the device’s highest available internal 3D resolution and targets native 60 FPS.
@@ -143,7 +153,7 @@ The full song was played by AutoPlay on the simulator. Physical iPhone and iPad 
 
 **0.1.5 build23 lightweight preview — November 19, 2026**
 
-- Each cold launch checks GitHub Releases in the background, including published lightweight previews. A newer version offers its release page. Offline access, timeouts and rate limits do not prevent play. No automatic download/installation, GitHub login or token is required.
+- The launcher checks GitHub for updates. Mac supports signed delta updates. iPhone and iPad offer a download link for the complete IPA. Offline play stays available.
 - Every Apple Silicon Mac can manually select desktop-pixel or window-pixel 1:1 output while retaining 16:9. This matches the final output surface using ordinary scaling; **the internal 3D scene is not rendered natively at desktop resolution**. Conservative defaults, M1/M2 advanced-effect restrictions and mobile resolution caps remain.
 - Resource preflight runs off the main thread. Bundled shader checks run fully once per process and then reuse success; external resources are rechecked. Repeated shader-preflight median measured about 168.67 ms → 0.0032 ms. **This is not a full-song loading or FPS improvement measurement.**
 - Mac/iOS Release builds and update, display-policy and shader-validation tests pass. M3 Max checks covered live GitHub access, window/full-screen behavior and output-mode round trips. No M1/iPad device or full-song performance qualification was performed this round.
