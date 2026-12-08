@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>PJDV M39 for macOS</title>
+    <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases</link>
+    <description>PJDV M39 macOS updates</description>
+    <item>
+      <title>PJDV M39 0.3.0b2</title>
+      <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b2</link>
+      <pubDate>Tue, 08 Dec 2026 16:28:28 GMT</pubDate>
+      <sparkle:version>2</sparkle:version>
+      <sparkle:shortVersionString>0.3.0b2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b2/PJDVM39-0.3.0b2-macOS.dmg" length="91484920" type="application/octet-stream" sparkle:edSignature="91WpggqfIIYNT7l8jNy1OIDp8NPEVRAb850+jN6/9GEnWnWoA4vIo/RqYVFoh5+50PiXa4UyI79bXHSXeFIlCA=="></enclosure>
+      <sparkle:deltas>
+        <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b2/PJDVM39-0.3.0b2-macOS-from-build1.delta" length="1257524" type="application/octet-stream" sparkle:edSignature="rb1nE0iOMYOe+GSDMgJWZeo1tOBSswjHn8EinZ3wYAIPimPHc6QA/NsI1eXRDP6SqXI0xv6XFFZw6/6gyk7MBA==" sparkle:deltaFrom="1"></enclosure>
+      </sparkle:deltas>
+    </item>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: tEjwC3AaRfrkezIOiqsa6OLViQTYhYWmFJHhXW3DaSPg7/rpgIOEHAbs+8E9xCJEOeChdN5shDmDR1//jpnqCQ==
+length: 1647
+-->

@@ -30,7 +30,7 @@ if [ "$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' "$SRCROOT/Info.plist")"
   echo "Mac update signing public key differs from the release key." >&2
   exit 1
 fi
-/usr/bin/tar -xf "$archive" -C "$work" ./Sparkle.framework ./LICENSE
+/usr/bin/tar -xpf "$archive" -C "$work" ./Sparkle.framework ./LICENSE
 framework="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/Sparkle.framework"
 mkdir -p "$(dirname "$framework")" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
 /usr/bin/ditto "$work/Sparkle.framework" "$framework"

@@ -29,3 +29,11 @@ python3 Tools/release/prepare_release.py \
 The installations contain the application. Players' XCI files, extracted GameResources, keys and saves stay separate. Keep the private update signing key and personal provisioning files outside distribution assets.
 
 [Sparkle delta updates](https://sparkle-project.org/documentation/delta-updates/) · [Publishing signed updates](https://sparkle-project.org/documentation/publishing/)
+
+## 安装回归 / Installation regression
+
+在已登录的 Mac 桌面会话运行下列命令，验证差分安装、损坏后的完整包回退、重启与存档保留。两次安装都使用独立测试 App、临时签名密钥和本机更新源。Run the following from a logged-in Mac desktop session to exercise both update paths in an isolated test app with a temporary signing key and loopback feed.
+
+```sh
+python3 Scripts/test-mac-update-install.py --archive /path/to/Sparkle-2.9.6.tar.xz
+```
