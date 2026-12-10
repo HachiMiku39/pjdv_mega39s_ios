@@ -12,6 +12,12 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 | Mac running 0.3.0b2 or later | The launcher checks automatically. You can also select **Check for Mac updates…**. When you accept an update, the updater prefers a delta for the installed build and falls back to the full download if a matching delta is unavailable or fails validation. Return to the launcher to install and relaunch. |
 | iPhone or iPad | Download the full unsigned IPA and sign it with the same team and application identifier. Install over the existing app to retain imported resources, mods and saves. Back up important saves first. |
 
+## 0.3.0b3 · File import on iPhone and iPad
+
+Open **Game resources**, select **Choose / replace prod.keys**, then **Import XCI**. The resource screen shows the result when Files returns. You can cancel and reopen either picker. If a provider shows the file in grey, use the corresponding folder option and select the file inside the app.
+
+An M4 iPad Pro completed a fresh import of a 42.72 GB XCI and reached the title screen after relaunch. An A16 iPad simulator passed cancel-and-reselect tests for both file types. The reported M1 iPad running iPadOS 18 still needs confirmation. [Release notes](Reports/RELEASE-0.3.0b3.md#english) · [Validation report](Reports/IOS-IMPORT-20261210.md#english)
+
 ## 0.3.0b1 · Ghost Rule full-song benchmark
 
 Open **Home → Experiments → Performance test → Start test**. The app selects the highest available Ghost Rule chart in your library and plays it through to the results screen using AutoPlay and a temporary save. After a first import, turn AutoPlay off and play normally until the game creates a save. Keep the game in the foreground. The benchmark starts at the device’s highest available internal 3D resolution and targets native 60 FPS.

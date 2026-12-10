@@ -1,0 +1,15 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+AAA000000000000000000001 = { isa = PBXProject; attributes = { LastUpgradeCheck = 1600; }; buildConfigurationList = AAA000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions=(en,Base); mainGroup=AAA000000000000000000003; productRefGroup=AAA000000000000000000004; projectDirPath="";projectRoot="";targets=(AAA000000000000000000005); };
+AAA000000000000000000002 = { isa=XCConfigurationList; buildConfigurations=(AAA000000000000000000009);defaultConfigurationIsVisible=0;defaultConfigurationName=Debug;};
+AAA000000000000000000003 = { isa=PBXGroup;children=(AAA000000000000000000007,AAA000000000000000000004);sourceTree="<group>";};
+AAA000000000000000000004 = { isa=PBXGroup;children=(AAA000000000000000000008);name=Products;sourceTree="<group>";};
+AAA000000000000000000005 = {isa=PBXNativeTarget;buildConfigurationList=AAA000000000000000000006;buildPhases=(AAA00000000000000000000A);buildRules=();dependencies=();name=PickerQA;productName=PickerQA;productReference=AAA000000000000000000008;productType="com.apple.product-type.bundle.ui-testing";};
+AAA000000000000000000006 = {isa=XCConfigurationList;buildConfigurations=(AAA00000000000000000000B);defaultConfigurationIsVisible=0;defaultConfigurationName=Debug;};
+AAA000000000000000000007 = {isa=PBXFileReference;lastKnownFileType=sourcecode.swift;path=PickerLifecycleUITests.swift;sourceTree="<group>";};
+AAA000000000000000000008 = {isa=PBXFileReference;explicitFileType=wrapper.cfbundle;includeInIndex=0;path=PickerQA.xctest;sourceTree=BUILT_PRODUCTS_DIR;};
+AAA000000000000000000009 = {isa=XCBuildConfiguration;buildSettings={SDKROOT=iphoneos;SWIFT_VERSION=5.0;IPHONEOS_DEPLOYMENT_TARGET=17.0;CLANG_ENABLE_MODULES=YES;};name=Debug;};
+AAA00000000000000000000A = {isa=PBXSourcesBuildPhase;buildActionMask=2147483647; files=(AAA00000000000000000000C);runOnlyForDeploymentPostprocessing=0;};
+AAA00000000000000000000B = {isa=XCBuildConfiguration;buildSettings={PRODUCT_NAME=PickerQA;PRODUCT_BUNDLE_IDENTIFIER=local.pjdv.qa.picker.driver;GENERATE_INFOPLIST_FILE=YES;CODE_SIGN_STYLE=Automatic;TARGETED_DEVICE_FAMILY="1,2";};name=Debug;};
+AAA00000000000000000000C = {isa=PBXBuildFile;fileRef=AAA000000000000000000007;};
+};rootObject=AAA000000000000000000001;}

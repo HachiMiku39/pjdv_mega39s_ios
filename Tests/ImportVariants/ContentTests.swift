@@ -10,6 +10,21 @@ private let testChain = "test" as NSString
         let fixture=URL(fileURLWithPath:CommandLine.arguments[1]),out=URL(fileURLWithPath:CommandLine.arguments[2])
         try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)
         let keys=fixture.appendingPathComponent("fixture.keys")
+        let retainedKeys=out.appendingPathComponent("private-fixture/selected.keys")
+        try ResourceLibrary.storeKeys(keys,at:retainedKeys)
+        let expectedKeys=try Data(contentsOf:keys)
+        let installedKeys=try Data(contentsOf:retainedKeys)
+        precondition(installedKeys==expectedKeys)
+        let fileMode=try FileManager.default.attributesOfItem(atPath:retainedKeys.path)[.posixPermissions] as? NSNumber
+        precondition(fileMode?.intValue==0o600)
+        let invalidKeys=out.appendingPathComponent("bad-fixture.keys")
+        for bad in [Data("header_key = 01".utf8),Data([0xff]),Data(repeating:0x20,count:1024*1024+1)] {
+            try bad.write(to:invalidKeys)
+            do {try ResourceLibrary.storeKeys(invalidKeys,at:retainedKeys);preconditionFailure("accepted invalid replacement keys")} catch {}
+            let after=try Data(contentsOf:retainedKeys)
+            precondition(after==expectedKeys)
+        }
+        print("PASS coordinated bounded key import, permissions and preservation across invalid replacements")
         func plan(_ name:String) throws -> XCIImportPlan {try XCIImportPlan(xci:fixture.appendingPathComponent(name+".xci"),keys:keys)}
         let rates=ImportIOMeter(now:10)
         rates.didRead(2_000_000);rates.didWrite(1_000_000)

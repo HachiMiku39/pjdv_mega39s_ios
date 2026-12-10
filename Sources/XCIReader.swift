@@ -71,9 +71,21 @@ private func xtsHeader(_ raw: Data, _ key: Data) throws -> Data {
 struct XCIKeys {
     fileprivate let values: [String: Data]
     init(url: URL) throws {
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        try require((attributes[.size] as? NSNumber)?.intValue ?? Int.max <= 1024*1024, "密钥文件过大")
-        let text = try String(contentsOf: url, encoding: .utf8)
+        try self.init(bytes: Self.readBytes(at: url))
+    }
+    static func readBytes(at url: URL) throws -> Data {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var bytes = Data()
+        let limit = 1024 * 1024
+        while let chunk = try file.read(upToCount: min(65536, limit + 1 - bytes.count)), !chunk.isEmpty {
+            bytes.append(chunk)
+            try require(bytes.count <= limit, "密钥文件过大")
+        }
+        return bytes
+    }
+    init(bytes: Data) throws {
+        guard let text=String(data:bytes,encoding:.utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
         var result = [String: Data]()
         for row in text.components(separatedBy: .newlines) {
             let line = row.components(separatedBy: "#")[0]

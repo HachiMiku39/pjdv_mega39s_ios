@@ -1,5 +1,6 @@
 import UIKit
 import UniformTypeIdentifiers
+import OSLog
 
 #if targetEnvironment(macCatalyst)
 @objc(PJDVMacFileSelection) protocol MacFileSelectionPlugin {
@@ -11,6 +12,9 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     private enum Purpose {case xci,keys,folder,destination,xciFolder,keysFolder
         var directory:Bool {switch self {case .folder,.destination,.xciFolder,.keysFolder:return true;default:return false}}
     }
+    private static let pickerLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "PJDVM39", category: "ResourcePicker")
+    private var activeDocumentPicker: UIDocumentPickerViewController?
+    private var pendingFileList: (folder: ResourceAccess, purpose: Purpose)?
     private var purpose=Purpose.xci
     private var source:ResourceAccess?
     private var destination:ResourceAccess?
@@ -215,6 +219,7 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     }
     override func viewDidAppear(_ animated:Bool) {
         super.viewDidAppear(animated)
+        presentPendingFileList()
         if !startedInbox,let snapshot=automaticInbox {startedInbox=true;importInbox(snapshot)}
     }
     @objc private func scanInbox() {
@@ -228,11 +233,8 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     private func importInbox(_ snapshot:AppImportInbox.Snapshot) {
         inboxSignature=snapshot.signature;pendingInboxXCI=snapshot.xcis
         if snapshot.keys.count>1 {showFolderFiles(ResourceAccess(ResourceLibrary.appDataRoot),purpose:.keys);return}
-        if let keys=snapshot.keys.first {
-            do {try ResourceLibrary.storeKeys(keys);setStatus(L("密钥已保存在本机，仅用于本地导入。"), reveal: true)}
-            catch {pendingInboxXCI=nil;show(error);return}
-        }
-        continueInboxImport()
+        if let keys=snapshot.keys.first { saveSelectedKeys(ResourceAccess(keys)) }
+        else { continueInboxImport() }
     }
     private func continueInboxImport() {
         guard let xcis=pendingInboxXCI else{return};pendingInboxXCI=nil
@@ -270,6 +272,8 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
         let picker=UIDocumentPickerViewController(forOpeningContentTypes:types,asCopy:false)
         picker.delegate=self;picker.allowsMultipleSelection=false;picker.shouldShowFileExtensions=true
         picker.title=title;picker.modalPresentationStyle = .fullScreen
+        activeDocumentPicker=picker
+        Self.pickerLog.info("Presenting system picker: \(String(describing: purpose), privacy: .public)")
         present(picker,animated:true)
         #endif
     }
@@ -288,17 +292,14 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
         completeDocumentSelection(controller,url:urls.first)
     }
     private func completeDocumentSelection(_ controller:UIDocumentPickerViewController,url:URL?) {
-        guard selecting else{return}
-        let selectedPurpose=purpose
-        // Acquire the provider's security scope before dismissing Files; keep it
-        // alive until finishSelection has handed it to the background importer.
-        let access=url.map{ResourceAccess($0)}
-        controller.dismiss(animated:true) {[weak self,access] in
-            self?.finishSelection(access?.root,purpose:selectedPurpose)
-            withExtendedLifetime(access){}
-        }
+        guard activeDocumentPicker === controller else { return }
+        activeDocumentPicker=nil
+        Self.pickerLog.info("System picker returned: \(String(describing: self.purpose), privacy: .public), selected=\(url != nil)")
+        // Files manages its own dismissal. Consume the delegate result exactly once,
+        // even when UIKit has already detached the picker from its presenter.
+        finishSelection(url, purpose: purpose, selectedAccess: url.map { ResourceAccess($0) })
     }
-    private func finishSelection(_ url:URL?,purpose:Purpose,containingFolder:ResourceAccess?=nil) {
+    private func finishSelection(_ url:URL?,purpose:Purpose,containingFolder:ResourceAccess?=nil,selectedAccess:ResourceAccess?=nil) {
         selecting=false;isModalInPresentation=false
         guard let url else {
             if purpose == .xci || purpose == .destination {source=nil;destination=nil}
@@ -306,11 +307,12 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
             setStatus(L("已取消选择；没有开始导入，原文件保持不变。"))
             return
         }
+        let access=selectedAccess ?? ResourceAccess(url,retaining:containingFolder)
         setStatus(L("已选择：") + url.lastPathComponent)
         switch purpose {
         case .xci:
             guard url.pathExtension.lowercased()=="xci" else {show(ImportFailure.invalid(L("请选择 .xci 文件；ZIP／7z 请先解压。")));return}
-            source=ResourceAccess(url,retaining:containingFolder)
+            source=access
             #if targetEnvironment(macCatalyst)
             // Present after the source picker has completed its dismissal.
             if inboxSignature != nil {beginImport(root:ResourceLibrary.localRoot)}
@@ -319,21 +321,57 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
             beginImport(root:ResourceLibrary.localRoot)
             #endif
         case .destination:
-            destination=ResourceAccess(url)
+            destination=access
             let existing=(try?ResourceLayout.locate(url,requireComplete:false)) != nil
             beginImport(root:existing ? url:url.appendingPathComponent("PJDVM39-Resources",isDirectory:true))
         case .folder:
-            let access=ResourceAccess(url)
             do{_=try ResourceLayout.locate(access.root);try ResourceLibrary.select(access.root);setStatus(L("已连接：") + url.lastPathComponent + L("。外置盘需保持连接。"), reveal: true);onClose?()}catch{show(error)}
         case .xciFolder,.keysFolder:
-            showFolderFiles(ResourceAccess(url),purpose:purpose == .xciFolder ? .xci:.keys)
+            showFolderFiles(access,purpose:purpose == .xciFolder ? .xci:.keys)
         case .keys:
-            let access=ResourceAccess(url,retaining:containingFolder)
-            do{try ResourceLibrary.storeKeys(access.root);setStatus(L("密钥已保存在本机，仅用于本地导入。"), reveal: true);continueInboxImport()}catch{pendingInboxXCI=nil;show(error)}
+            saveSelectedKeys(access)
+        }
+    }
+    private func saveSelectedKeys(_ access: ResourceAccess) {
+        selecting=true;isModalInPresentation=true
+        actions.forEach { $0.isEnabled=false }
+        activity.startAnimating()
+        setStatus(L("正在读取密钥…"), reveal: true)
+        DispatchQueue.global(qos:.userInitiated).async { [weak self,access] in
+            let result=Result { try withExtendedLifetime(access) { try ResourceLibrary.storeKeys(access.root) } }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.selecting=false;self.isModalInPresentation=false
+                self.actions.forEach { $0.isEnabled=true }
+                self.activity.stopAnimating()
+                switch result {
+                case .success:
+                    Self.pickerLog.info("Selected keys validated and saved")
+                    self.setStatus(L("密钥已保存在本机，仅用于本地导入。"), reveal: true)
+                    self.continueInboxImport()
+                case .failure(let error):
+                    self.pendingInboxXCI=nil;self.show(error)
+                }
+            }
         }
     }
     private func showFolderFiles(_ folder:ResourceAccess,purpose:Purpose) {
         selecting=true;isModalInPresentation=true
+        pendingFileList=(folder,purpose)
+        presentPendingFileList()
+        if pendingFileList != nil {
+            // A full-screen Files picker can deliver the folder while dismissing.
+            // Present our own list after UIKit has detached that picker.
+            presentedViewController?.transitionCoordinator?.animate(alongsideTransition:nil) { [weak self] _ in
+                self?.presentPendingFileList()
+            }
+            DispatchQueue.main.async { [weak self] in self?.presentPendingFileList() }
+        }
+    }
+    private func presentPendingFileList() {
+        guard let (folder,purpose)=pendingFileList, presentedViewController==nil,
+              viewIfLoaded?.window != nil else { return }
+        pendingFileList=nil
         let list=ImportFileListController(folder:folder,fileExtension:purpose == .xci ? "xci":"keys")
         let navigation=UINavigationController(rootViewController:list)
         navigation.modalPresentationStyle = .fullScreen

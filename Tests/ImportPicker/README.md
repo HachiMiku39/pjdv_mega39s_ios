@@ -20,3 +20,13 @@
 M4 真机使用用户明确授权的真实密钥，验证根目录自动识别／保存；没有把合成密钥存入真机。无效小文件位于专用 PJDV-ImportCheck-b12 子目录，系统选择的格式错误路径通过。M1／iPadOS 18 和真实大包全流程本轮待回测。
 
 M4 build13 的备用入口也已验证：系统选中专用测试文件夹并确认后，App 列出对应的 XCI，选择刻意无效的文件后显示截断错误和统计字段；现有 GameResources 保持可用。
+
+## 系统 Files 选择、取消与重选
+
+将正式工程构建为独立的模拟器应用，设置 `PRODUCT_BUNDLE_IDENTIFIER=com.local.pjdv.pickerqa`、`PJDV_EMBED_KEYS=0`。在使用英文 Files 界面的模拟器上运行以下命令。首次选择从 On My iPad 进入 PJDV M39 下的 Picker QA 文件夹。
+
+```sh
+bash Tests/ImportPicker/run-picker-ui.sh "$SIMULATOR_UDID" "$SIMULATOR_APP" "$EXTERNAL_TEST_OUTPUT"
+```
+
+测试使用正常启动页和系统文件选择器。对密钥与 XCI 分别点击取消，检查状态提示，然后重新打开并选择本地文件。最后核对原文件内容、游戏标识、日语、零 DLC 和完成标记。结果保存在独立的 `.xcresult` 中。

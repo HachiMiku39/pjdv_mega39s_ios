@@ -171,12 +171,31 @@ enum ResourceLibrary {
         if let bundled=Bundle.main.url(forResource:"prod",withExtension:"keys",subdirectory:"ImportKeys") {return bundled}
         throw ImportFailure.invalid("请先在“资源”菜单中选择你本地的 prod.keys。密钥不会上传。")
     }
-    static func storeKeys(_ source:URL) throws {
-        _=try XCIKeys(url:source)
-        let target=privateKeys
-        try FileManager.default.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
-        try Data(contentsOf:source).write(to:target,options:.atomic)
-        try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:target.path)
+    static func storeKeys(_ source:URL) throws { try storeKeys(source, at:privateKeys) }
+    static func storeKeys(_ source:URL, at target:URL) throws {
+        var coordinationError: NSError?, result: Result<Data,Error>?
+        NSFileCoordinator().coordinate(readingItemAt: source, options: .withoutChanges, error: &coordinationError) { url in
+            result=Result {
+                let data=try XCIKeys.readBytes(at:url)
+                _=try XCIKeys(bytes:data)
+                return data
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        let data=try result.get()
+        let directory=target.deletingLastPathComponent()
+        let fm=FileManager.default
+        try fm.createDirectory(at:directory,withIntermediateDirectories:true)
+        let temporary=directory.appendingPathComponent(".keys-"+UUID().uuidString)
+        guard fm.createFile(atPath:temporary.path,contents:nil,attributes:[.posixPermissions:0o600]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        defer { try? fm.removeItem(at:temporary) }
+        let file=try FileHandle(forWritingTo:temporary)
+        do { try file.write(contentsOf:data);try file.close() }
+        catch { try? file.close();throw error }
+        if rename(temporary.path,target.path) != 0 { throw NSError(domain:NSPOSIXErrorDomain,code:Int(errno)) }
     }
 }
 
