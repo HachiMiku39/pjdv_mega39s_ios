@@ -12,6 +12,8 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 | Mac running 0.3.0b2 or later | The launcher checks automatically. You can also select **Check for Mac updates…**. When you accept an update, the updater prefers a delta for the installed build and falls back to the full download if a matching delta is unavailable or fails validation. Return to the launcher to install and relaunch. |
 | iPhone or iPad | Download the full unsigned IPA and sign it with the same team and application identifier. Install over the existing app to retain imported resources, mods and saves. Back up important saves first. |
 
+**Selected an XCI in LiveContainer, but PJDV can’t read it?** A player resolved this by installing PJDV directly on their device. First back up any saves you want to keep from LiveContainer. Download the original IPA from this project’s GitHub Releases, then sign and install it directly on your iPhone or iPad, for example with AltStore Classic. Open the newly installed **PJDV M39** from the Home Screen, go to **Game resources**, and select `prod.keys` and the same XCI again.
+
 ## 0.3.0b4 · Import an XCI and keys from one folder
 
 On iPhone or iPad, open **Game resources → Import XCI and keys from one folder**, go into the folder containing your files, then tap **Open** in the top right. On first import, a folder with one XCI and one key file starts importing immediately. An existing saved key file takes priority. When the folder contains multiple XCIs, PJDV asks you to pick one.
