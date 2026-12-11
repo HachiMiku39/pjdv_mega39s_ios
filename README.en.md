@@ -12,6 +12,12 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 | Mac running 0.3.0b2 or later | The launcher checks automatically. You can also select **Check for Mac updates…**. When you accept an update, the updater prefers a delta for the installed build and falls back to the full download if a matching delta is unavailable or fails validation. Return to the launcher to install and relaunch. |
 | iPhone or iPad | Download the full unsigned IPA and sign it with the same team and application identifier. Install over the existing app to retain imported resources, mods and saves. Back up important saves first. |
 
+## 0.3.0b4 · Import an XCI and keys from one folder
+
+On iPhone or iPad, open **Game resources → Import XCI and keys from one folder**, go into the folder containing your files, then tap **Open** in the top right. On first import, a folder with one XCI and one key file starts importing immediately. An existing saved key file takes priority. When the folder contains multiple XCIs, PJDV asks you to pick one.
+
+If the files are in different locations, select them separately with **Import XCI** and **Choose / replace prod.keys**. You can select the XCI first and cancel and reopen the key picker. The resource screen keeps the selected XCI until you supply the keys.
+
 ## 0.3.0b3 · File import on iPhone and iPad
 
 Open **Game resources**, select **Choose / replace prod.keys**, then **Import XCI**. The resource screen shows the result when Files returns. You can cancel and reopen either picker. If a provider shows the file in grey, use the corresponding folder option and select the file inside the app.

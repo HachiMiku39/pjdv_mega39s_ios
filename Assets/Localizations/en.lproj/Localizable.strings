@@ -1,4 +1,5 @@
 "语言" = "Language";
+"已选中 %@。请选择 prod.keys，验证后将继续导入。" = "Selected %@. Choose prod.keys to continue the import after validation.";
 "摇杆布局" = "Stick layout";
 "游戏资源" = "Game resources";
 "导入 XCI／资源管理" = "Import XCI / Resources";
@@ -465,3 +466,7 @@
 "下载完整安装包" = "Download full installer";
 
 "正在读取密钥…" = "Reading key file…";
+
+"从同一文件夹导入 XCI 和密钥" = "Import XCI and keys from one folder";
+
+"进入存放文件的文件夹，点右上角「打开」。如果有多个 XCI，再在 PJDV 中选择。" = "Go into the folder containing your files, then tap Open in the top right. If it contains several XCI files, choose one in PJDV.";

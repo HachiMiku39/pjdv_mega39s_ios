@@ -5,7 +5,7 @@
 1. 运行 `Tests/ImportVariants/build_fixtures.py` 生成测试夹具。它们不含真实游戏或生产密钥。
 2. 使用独立 bundle ID 构建 iPad 测试 App；将生成的 `fixture.keys`、`base-only.xci`，以及两个无效内容的 `.keys`／`.xci` 小文件放入该测试 App 的 Documents。
 3. 资源管理 → 选择密钥：文件应可点选，选择器关闭；无效密钥显示具体错误，不应覆盖旧密钥。
-4. 导入 XCI：缺少密钥时显示错误；关闭系统窗口后应能再次打开选择器。取消应显示未开始导入，按钮恢复可用。
+4. 首次导入时也可先在系统「文件」选择 XCI。资源页应显示选中的文件名并提示选择 prod.keys。打开密钥选择器后取消一次，确认同一个文件名仍在，再选择有效密钥，观察导入完成。整个过程只选一次 XCI。
 5. 在独立容器选择合成 `fixture.keys`，再选择 `base-only.xci`。应生成 `GameResources/game-content.json` 和 `romfs/complete.json`，Title ID 为 `0100F3100DA46000`，语言仅日语，无 DLC。源 XCI 仍在原位，SHA-256 与夹具一致。
 6. 再次打开选择器并取消，确认旧资源清单未变。分别检查本机文件、外置盘与第三方 Files 提供方；不能以一个提供方通过代替全部覆盖。
 
@@ -30,3 +30,7 @@ bash Tests/ImportPicker/run-picker-ui.sh "$SIMULATOR_UDID" "$SIMULATOR_APP" "$EX
 ```
 
 测试使用正常启动页和系统文件选择器。对密钥与 XCI 分别点击取消，检查状态提示，然后重新打开并选择本地文件。最后核对原文件内容、游戏标识、日语、零 DLC 和完成标记。结果保存在独立的 `.xcresult` 中。
+
+先选 XCI 的用例使用另一个全新安装的模拟器 App，bundle ID 以 `com.local.pjdv.pickerfresh` 开头，构建时关闭嵌入密钥。使用系统「文件」能浏览到的上述测试文件。运行 PickerQA 时给 xcodebuild 设置环境变量 `TEST_RUNNER_PJDV_FRESH_PICKER_BUNDLE` 为该 App 的 bundle ID，并选择 `PickerQA/PickerLifecycleUITests/testXCIBeforeKeysResumesAfterCancellation`。每次复测使用一个尚未保存密钥的独立测试安装。
+
+同文件夹首次导入用例使用另一份尚未保存密钥的独立安装。设置 `TEST_RUNNER_PJDV_FOLDER_PICKER_BUNDLE` 为该安装的 bundle ID，运行 `testOpenFolderWithXCIAndKeys`。测试在系统「文件」中进入同时包含测试密钥和合成 XCI 的文件夹，点击「打开」，检查导入完成状态。

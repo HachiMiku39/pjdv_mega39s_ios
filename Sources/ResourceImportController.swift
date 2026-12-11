@@ -18,6 +18,7 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     private var purpose=Purpose.xci
     private var source:ResourceAccess?
     private var destination:ResourceAccess?
+    private var importRootAwaitingKeys: URL?
     private var operation:Progress?
     private var selecting=false
     private var backgroundTask=UIBackgroundTaskIdentifier.invalid
@@ -72,6 +73,12 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
         let intro = label(L("从本地选择 prod.keys 和 MEGA39’s 的 XCI。包内更新与 DLC 会一并导入。导入时请保持 App 在前台。"),
                           style: .subheadline, color: .secondaryLabel)
         let fromXCI = panel(title: L("游戏本体"), contents: [intro, pair(xci, keys), inbox])
+        #if !targetEnvironment(macCatalyst)
+        let folderXCI = action(L("从同一文件夹导入 XCI 和密钥"), id: "resources.xciFolder",
+                               symbol: "folder", selector: #selector(pickXCIFolder))
+        fromXCI.addArrangedSubview(folderXCI)
+        fromXCI.addArrangedSubview(label(L("进入存放文件的文件夹，点右上角「打开」。如果有多个 XCI，再在 PJDV 中选择。"), style: .footnote, color: .secondaryLabel))
+        #endif
 
         let folder = action(L("连接已提取资源文件夹"), id: "resources.connectFolder",
                             symbol: "folder", selector: #selector(pickFolder))
@@ -112,11 +119,9 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
         content.axis = .vertical
         content.spacing = 12
         #if !targetEnvironment(macCatalyst)
-        let folderXCI = action(L("备用：从文件夹选择 XCI"), id: "resources.xciFolder",
-                               symbol: "folder", selector: #selector(pickXCIFolder))
         let folderKeys = action(L("备用：从文件夹选择密钥"), id: "resources.keysFolder",
                                 symbol: "key", selector: #selector(pickKeysFolder))
-        content.addArrangedSubview(panel(title: L("文件选择备选方式"), contents: [pair(folderXCI, folderKeys)]))
+        content.addArrangedSubview(panel(title: L("文件选择备选方式"), contents: [folderKeys]))
         #endif
         let mods = action(L("MOD 管理／下载（实验）"), id: "resources.mods",
                           symbol: "square.stack.3d.up", selector: #selector(openMods))
@@ -224,6 +229,7 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     }
     @objc private func scanInbox() {
         guard operation==nil && !selecting else{return}
+        discardImportAwaitingKeys()
         do {
             let snapshot=try AppImportInbox.Snapshot.readAppRoot()
             guard !snapshot.isEmpty else {setStatus(L("请将 .xci 和 .keys 拷入“文件”App 中的 PJDVM39 根目录。"), reveal: true);return}
@@ -244,10 +250,14 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     }
     private func picker(_ purpose:Purpose) {
         guard operation==nil && !selecting else{return};self.purpose=purpose
-        if purpose != .destination {pendingInboxXCI=nil;inboxSignature=nil}
+        let choosingMissingKeys = importRootAwaitingKeys != nil && (purpose == .keys || purpose == .keysFolder)
+        if !choosingMissingKeys && purpose != .destination {
+            discardImportAwaitingKeys()
+            pendingInboxXCI=nil;inboxSignature=nil
+        }
         selecting=true;isModalInPresentation=true;bar.isHidden=true
         transfer.isHidden=true
-        setStatus(purpose == .xciFolder || purpose == .keysFolder ? L("选择文件所在的文件夹并点“打开”，再在 App 内点选文件。") : purpose == .destination ? L("已选择 XCI，接下来选择资源保存位置。") : L("请选择文件或文件夹；取消不会开始导入。"), reveal: true)
+        setStatus(purpose == .xciFolder ? L("进入存放文件的文件夹，点右上角「打开」。如果有多个 XCI，再在 PJDV 中选择。") : purpose == .keysFolder ? L("选择文件所在的文件夹并点“打开”，再在 App 内点选文件。") : purpose == .destination ? L("已选择 XCI，接下来选择资源保存位置。") : L("请选择文件或文件夹；取消不会开始导入。"), reveal: true)
         let title=purpose == .destination ? L("选择资源保存位置（可选外置 SSD）"):L("选择本地文件")
         #if targetEnvironment(macCatalyst)
         guard let url=Bundle.main.builtInPlugInsURL?.appendingPathComponent("PJDVMacLifecycle.bundle"),
@@ -264,11 +274,11 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
         let types:[UTType]
         switch purpose {
         case .folder,.destination,.xciFolder,.keysFolder:types=[.folder]
-        case .xci:types=[UTType(importedAs:"com.hachimiku39.pjdv.xci",conformingTo:.data),.item]
-        case .keys:types=[UTType(importedAs:"com.hachimiku39.pjdv.keys",conformingTo:.plainText),.item]
+        case .xci:types=[UTType(importedAs:"com.hachimiku39.pjdv.xci",conformingTo:.data),.data]
+        case .keys:types=[UTType(importedAs:"com.hachimiku39.pjdv.keys",conformingTo:.plainText),.data]
         }
-        // Some Files providers return a dynamic/unknown type. Keep .item as a
-        // fallback and validate the extension and contents after selection.
+        // Include generic file data for providers that don't recognize the extensions.
+        // Folder selection has its own explicit entry point.
         let picker=UIDocumentPickerViewController(forOpeningContentTypes:types,asCopy:false)
         picker.delegate=self;picker.allowsMultipleSelection=false;picker.shouldShowFileExtensions=true
         picker.title=title;picker.modalPresentationStyle = .fullScreen
@@ -284,7 +294,7 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     @objc private func pickKeys(){picker(.keys)}
     @objc private func closePanel(){guard operation==nil && !selecting else{return};dismiss(animated:true,completion:onClose)}
     @objc private func cancelWork(){operation?.cancel();cancel.isEnabled=false;setStatus(L("正在安全停止，源 XCI 与现有存档保留…"))}
-    @objc private func useLocal(){do{try ResourceLibrary.useLocal();setStatus(L("已使用本机 GameResources。"), reveal: true);onClose?()}catch{show(error)}}
+    @objc private func useLocal(){discardImportAwaitingKeys();do{try ResourceLibrary.useLocal();setStatus(L("已使用本机 GameResources。"), reveal: true);onClose?()}catch{show(error)}}
     func documentPickerWasCancelled(_ controller:UIDocumentPickerViewController) {
         completeDocumentSelection(controller,url:nil)
     }
@@ -302,6 +312,10 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     private func finishSelection(_ url:URL?,purpose:Purpose,containingFolder:ResourceAccess?=nil,selectedAccess:ResourceAccess?=nil) {
         selecting=false;isModalInPresentation=false
         guard let url else {
+            if importRootAwaitingKeys != nil && (purpose == .keys || purpose == .keysFolder) {
+                showXCIWaitingForKeys()
+                return
+            }
             if purpose == .xci || purpose == .destination {source=nil;destination=nil}
             pendingInboxXCI=nil;inboxSignature=nil
             setStatus(L("已取消选择；没有开始导入，原文件保持不变。"))
@@ -326,13 +340,58 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
             beginImport(root:existing ? url:url.appendingPathComponent("PJDVM39-Resources",isDirectory:true))
         case .folder:
             do{_=try ResourceLayout.locate(access.root);try ResourceLibrary.select(access.root);setStatus(L("已连接：") + url.lastPathComponent + L("。外置盘需保持连接。"), reveal: true);onClose?()}catch{show(error)}
-        case .xciFolder,.keysFolder:
-            showFolderFiles(access,purpose:purpose == .xciFolder ? .xci:.keys)
+        case .xciFolder:
+            importFromFolder(access)
+        case .keysFolder:
+            showFolderFiles(access,purpose:.keys)
         case .keys:
             saveSelectedKeys(access)
         }
     }
-    private func saveSelectedKeys(_ access: ResourceAccess) {
+    private func importFromFolder(_ folder: ResourceAccess) {
+        selecting = true
+        isModalInPresentation = true
+        actions.forEach { $0.isEnabled = false }
+        activity.startAnimating()
+        setStatus(L("正在读取文件夹…"), reveal: true)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, folder] in
+            var coordinationError: NSError?
+            var listing: Result<AppImportInbox.Snapshot, Error>?
+            NSFileCoordinator().coordinate(readingItemAt: folder.root, options: .withoutChanges, error: &coordinationError) { url in
+                listing = Result { try AppImportInbox.Snapshot.read(url) }
+            }
+            let result = listing ?? .failure(coordinationError ?? CocoaError(.fileReadUnknown) as NSError)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.selecting = false
+                self.isModalInPresentation = false
+                self.actions.forEach { $0.isEnabled = true }
+                self.activity.stopAnimating()
+                switch result {
+                case .failure(let error): self.show(error)
+                case .success(let files):
+                    guard let first = files.xcis.first else {
+                        self.setStatus(L("这个文件夹没有对应文件，请返回重选所在文件夹。"), error: true)
+                        return
+                    }
+                    let selectXCI = {
+                        if files.xcis.count == 1 {
+                            self.finishSelection(folder.root.appendingPathComponent(first.lastPathComponent), purpose: .xci, containingFolder: folder)
+                        } else {
+                            self.showFolderFiles(folder, purpose: .xci)
+                        }
+                    }
+                    if (try? ResourceLibrary.keysURL()) == nil, files.keys.count == 1, let key = files.keys.first {
+                        let access = ResourceAccess(folder.root.appendingPathComponent(key.lastPathComponent), retaining: folder)
+                        self.saveSelectedKeys(access, then: selectXCI)
+                    } else {
+                        selectXCI()
+                    }
+                }
+            }
+        }
+    }
+    private func saveSelectedKeys(_ access: ResourceAccess, then continuation: (() -> Void)? = nil) {
         selecting=true;isModalInPresentation=true
         actions.forEach { $0.isEnabled=false }
         activity.startAnimating()
@@ -347,6 +406,11 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
                 switch result {
                 case .success:
                     Self.pickerLog.info("Selected keys validated and saved")
+                    if let continuation { continuation(); return }
+                    if let root = self.importRootAwaitingKeys {
+                        self.beginImport(root: root)
+                        return
+                    }
                     self.setStatus(L("密钥已保存在本机，仅用于本地导入。"), reveal: true)
                     self.continueInboxImport()
                 case .failure(let error):
@@ -439,10 +503,29 @@ final class ResourceImportController:UIViewController,UIDocumentPickerDelegate {
     }
     private func show(_ error:Error){setStatus(L("操作未完成：") + error.localizedDescription, error: true)}
     deinit {transferTimer?.invalidate();try?memoryLog?.close()}
+    private func discardImportAwaitingKeys() {
+        guard importRootAwaitingKeys != nil else { return }
+        importRootAwaitingKeys = nil
+        source = nil
+        destination = nil
+    }
+
+    private func showXCIWaitingForKeys() {
+        guard let source else { return }
+        setStatus(LF("已选中 %@。请选择 prod.keys，验证后将继续导入。", source.root.lastPathComponent), reveal: true)
+    }
+
     private func beginImport(root:URL) {
         guard let source else{return}
         let keys:URL
-        do{keys=try ResourceLibrary.keysURL()}catch{show(error);self.source=nil;destination=nil;return}
+        do { keys = try ResourceLibrary.keysURL() }
+        catch {
+            // Keep both user-granted URLs alive while the separate key picker is open.
+            importRootAwaitingKeys = root
+            showXCIWaitingForKeys()
+            return
+        }
+        importRootAwaitingKeys = nil
         let progress=Progress(totalUnitCount:100);operation=progress
         let io=ImportIOMeter();self.io=io;startMemoryLog();transfer.isHidden=false;refreshTransfer()
         let timer=Timer(timeInterval:0.5,repeats:true){[weak self] _ in self?.refreshTransfer()}
