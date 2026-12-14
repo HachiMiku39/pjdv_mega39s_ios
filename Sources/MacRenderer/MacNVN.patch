@@ -1,0 +1,680 @@
+--- nvn_mtl.m
++++ nvn_mtl.m
+@@ -94 +94,3 @@
+-#define MLOG(...) do { fprintf(stderr, "[dm] [nvn-mtl] " __VA_ARGS__); fputc('\n', stderr); } while (0)
++#include "MacRenderIO.h"
++#define MAC_HOST_LOG(fmt, ...) do { macWriteRecord(stderr, "[dm] " fmt "\n", ##__VA_ARGS__); } while (0)
++#define MLOG(fmt, ...) MAC_HOST_LOG("[nvn-mtl] " fmt, ##__VA_ARGS__)
+@@ -298,5 +300,5 @@
+     if (g_bf_want_n == g_bf_want_cap) { g_bf_want_cap = g_bf_want_cap ? g_bf_want_cap * 2 : 64; g_bf_want_keys = realloc(g_bf_want_keys, g_bf_want_cap * sizeof *g_bf_want_keys); }
+     g_bf_want_keys[g_bf_want_n++] = strdup(key);
+-    FILE *f = fopen(path, "a"); if (f) { fprintf(f, "%s\n", key); fclose(f); }
++    FILE *f = fopen(path, "a"); if (f) { macWriteRecord(f, "%s\n", key); fclose(f); }
+     pthread_mutex_unlock(&g_bf_want_mu);
+ }
+@@ -681,4 +683,24 @@
+ // color/depth surfaces and FXAA texels already match 1280x720. Reallocating
+ // them at the same size would invalidate sampled views on successive passes.
++#include "MacFXPolicy.h"
++static _Atomic uint32_t macFXConfig;
++static _Atomic int macFXStatus;
++static _Atomic uint64_t macFXStatusFrame;
++static _Atomic uint64_t g_cur_frame;
++static bool macUseHDLayer;
++static int xv_present(uint64_t ser);
++static PJMacBudget macBudget;
++static int macActiveMode;
++static int macHeightForSubmission(void);
++static void macWarmScene(void);
++void pjdv_mac_configure_scene(int height, int algorithm) {
++    atomic_store(&macFXConfig,macPackMode(height,algorithm));
++    atomic_store(&macFXStatus,0);
++}
++int pjdv_mac_scene_status(void) {
++    int status=atomic_load(&macFXStatus);
++    uint64_t stamp=atomic_load(&macFXStatusFrame), current=atomic_load(&g_cur_frame);
++    return current>=stamp && current-stamp<=2 ? status:0;
++}
+ static int g_pjdv_internal_height;
+ static inline bool pjdv_promotes_guest_framebuffer(void) {
+@@ -689,5 +711,6 @@
+     mtl_init();extern void pjdv_begin_game_graphics(void);pjdv_begin_game_graphics();g_sub_serial++;
+     const char *height = getenv("PJDV_INTERNAL_HEIGHT");
+-    const int requestedHeight = height && !strcmp(height, "1080") ? 1080 :
++    const int overrideHeight=macHeightForSubmission();
++    const int requestedHeight = overrideHeight ? overrideHeight : height && !strcmp(height, "1080") ? 1080 :
+                                 height && !strcmp(height, "720") ? 720 : 0;
+     if (requestedHeight != g_pjdv_internal_height) {
+@@ -705,4 +728,5 @@
+ #if DM_NVN_M3
+     g_cb = [g_q commandBuffer];
++    macWarmScene();
+ #else
+     g_cb = [g_dev newCommandBuffer];
+@@ -864,11 +888,9 @@
+ __attribute__((constructor)) static void bp_t0(void) { g_bp_t0 = bp_now(); }
+ static int bootprof(void) { static int v = -1; if (v < 0) v = getenv("DM_BOOTPROF") != NULL; return v; }
+-static uint64_t g_bp_lib_n, g_bp_lib_ns, g_bp_pso_n, g_bp_pso_ns, g_bp_up_bytes, g_bp_first_present;
+-static uint64_t g_up_total_ns;   // 上传累计耗时（与逐帧 @upload_ms 同源） | Cumulative upload time (same source as the per-frame @upload_ms)
++static _Atomic uint64_t g_bp_lib_n, g_bp_lib_ns, g_bp_pso_n, g_bp_pso_ns, g_bp_up_bytes, g_bp_first_present;
++static _Atomic uint64_t g_up_total_ns;   // 上传累计耗时（与逐帧 @upload_ms 同源） | Cumulative upload time (same source as the per-frame @upload_ms)
+ // ---------- 按帧归集 GPU 时间 ----------
+ // ---------- Per-frame GPU time aggregation ----------
+-#define GRING 1024
+-static struct { _Atomic uint64_t frame, ns, t0, t1; _Atomic int pending; } g_gpu[GRING];   // t0 / t1：该帧最早 GPUStart / 最晚 GPUEnd（mach 绝对时间 ns） | t0 / t1: the frame's earliest GPUStart / latest GPUEnd (mach absolute time, ns)
+-static _Atomic uint64_t g_cur_frame;
++#include "MacGPUTiming.h"
+ static uint64_t g_bind_ns, g_bind_legacy_ns, g_bind_count;
+ static int bind_profile(void) { static int on=-1; if(on<0)on=getenv("PJDV_BIND_PROFILE")!=NULL; return on; }
+@@ -973,6 +995,6 @@
+     char path[1200];const char *request=getenv("PJDV_CAPTURE_REQUEST");if(request)strlcpy(path,request,sizeof path);else snprintf(path,sizeof path,"%s/capture.request",temp);
+     FILE *file = fopen(path,"r"); if (!file) return;
+-    unsigned long long token=0; int read=fscanf(file,"%llu",&token); fclose(file);
+-    if(read==1 && token && token!=last_token) {
++    unsigned long long token=0; bool read=macReadToken(file,&token); fclose(file);
++    if(read && token!=last_token) {
+         last_token=token;g_pjdv_dump_frame=frame;
+         MLOG("PJDV bounded render capture token=%llu frame=%llu",token,(unsigned long long)frame);
+@@ -990,33 +1012,29 @@
+ // GPU timing registration: gpu_tag_begin(frame) before commit, gpu_tag_done(frame, GPU start, GPU end) on completion (seconds on the CACurrentMediaTime base).
+ // Old-queue command buffers go through gpu_tag_f; the Metal 4 main submission backfills in the feedback of mtl_sub_commit (when switching to Metal 4 all the call sites were lost and the GPU column of the 「计时」(timing) line became empty)
+-static void gpu_tag_begin(uint64_t f) {
+-    unsigned k = f % GRING;
+-    if (atomic_load(&g_gpu[k].frame) != f) { atomic_store(&g_gpu[k].frame, f); atomic_store(&g_gpu[k].ns, 0); atomic_store(&g_gpu[k].pending, 0); atomic_store(&g_gpu[k].t0, UINT64_MAX); atomic_store(&g_gpu[k].t1, 0); }
+-    atomic_fetch_add(&g_gpu[k].pending, 1);
+-}
+-static void gpu_tag_done(uint64_t f, double g0, double g1) {
+-    unsigned k = f % GRING;
+-    if (atomic_load(&g_gpu[k].frame) != f) return;
+-    double d = g1 - g0;
+-    if (d > 0) {
+-        atomic_fetch_add(&g_gpu[k].ns, (uint64_t)(d * 1e9));
+-        uint64_t s0 = (uint64_t)(g0 * 1e9), s1 = (uint64_t)(g1 * 1e9), v;
+-        for (v = atomic_load(&g_gpu[k].t0); s0 < v && !atomic_compare_exchange_weak(&g_gpu[k].t0, &v, s0);) {}
+-        for (v = atomic_load(&g_gpu[k].t1); s1 > v && !atomic_compare_exchange_weak(&g_gpu[k].t1, &v, s1);) {}
+-    }
+-    atomic_fetch_sub(&g_gpu[k].pending, 1);
+-}
+-static void gpu_tag_f(id<MTLCommandBuffer> cb, uint64_t f) { gpu_tag_begin(f); [cb addCompletedHandler:^(id<MTLCommandBuffer> c) { gpu_tag_done(f, c.GPUStartTime, c.GPUEndTime); }]; }
++static void gpu_tag_f(id<MTLCommandBuffer> cb, uint64_t f) {
++    const uint64_t ticket=macTimeBegin(f);
++    [cb addCompletedHandler:^(id<MTLCommandBuffer> c) {
++        macTimeEnd(f,ticket,c.GPUStartTime,c.GPUEndTime);
++    }];
++}
+ void gpu_tag(id<MTLCommandBuffer> cb) { gpu_tag_f(cb, atomic_load(&g_cur_frame)); }
+ double mtl_gpu_ms(uint64_t f) {
+-    unsigned k = f % GRING;
+-    if (atomic_load(&g_gpu[k].frame) != f || atomic_load(&g_gpu[k].pending)) return -1;
+-    return atomic_load(&g_gpu[k].ns) / 1e6;
++    PJMacGPUTime t;
++    return macTimeRead(f,&t) ? t.ns/1e6 : -1;
++}
++static int macHeightForSubmission(void) {
++    uint32_t config=atomic_load(&macFXConfig);
++    macActiveMode=macConfiguredMode(config);
++    if (macConfiguredHeight(config)!=900) return 0;
++    if (macActiveMode!=PJAdaptive) return 900;
++    const uint64_t f=atomic_load(&g_cur_frame);
++    if (f==macBudget.frame && macBudget.height) return (int)macBudget.height;
++    return (int)macBudgetSample(&macBudget,f,f>6?mtl_gpu_ms(f-6):-1);
+ }
+ int mtl_gpu_span(uint64_t f, uint64_t *t0, uint64_t *t1) {
+-    unsigned k = f % GRING;
+-    if (atomic_load(&g_gpu[k].frame) != f || atomic_load(&g_gpu[k].pending)) return 0;
+-    *t0 = atomic_load(&g_gpu[k].t0); *t1 = atomic_load(&g_gpu[k].t1);
+-    return *t1 >= *t0 && *t1;
++    PJMacGPUTime t;
++    if(!macTimeRead(f,&t))return 0;
++    *t0=t.t0; *t1=t.t1;
++    return 1;
+ }
+ static void rp_flush(void);
+@@ -1038,8 +1056,8 @@
+ #endif
+     [FB_ON(o, g_cb) FB_SEL:^(FB_ARG f) { (void)f; for (dispatch_block_t block in commit_blocks) block(); }];
+-    uint64_t gpu_f = atomic_load(&g_cur_frame); gpu_tag_begin(gpu_f);
++    uint64_t gpu_f = atomic_load(&g_cur_frame); const uint64_t ticket=macTimeBegin(gpu_f);
+     NSString *cctx = @(cctx_snap());
+     [FB_ON(o, g_cb) FB_SEL:^(FB_ARG cb) {
+-        gpu_tag_done(gpu_f, cb.GPUStartTime, cb.GPUEndTime);
++        macTimeEnd(gpu_f,ticket,cb.GPUStartTime, cb.GPUEndTime);
+         if (cb.error) { atomic_store(&g_last_commit_error, 1); static int n, nv; int victim = [cb.error.description containsString:@"InnocentVictim"]; if (victim ? nv++ < 1 : n++ < 8) MLOG("【红】命令缓冲错误详情 fence=%llu：%s | GPU %.3f→%.3f", (unsigned long long)fence, cb.error.description.UTF8String, cb.GPUStartTime, cb.GPUEndTime); if (!victim) MLOG("【红】出错那次提交的现场 fence=%llu：%s", (unsigned long long)fence, cctx.UTF8String); MLOG("【红】命令缓冲执行出错：%s", cb.error.localizedDescription.UTF8String); }
+         for (int i = 0; i < n; i++) {
+@@ -1086,6 +1104,7 @@
+     dl.tv_sec += ns / 1000000000ull; dl.tv_nsec = ns % 1000000000ull;
+     pthread_mutex_lock(&g_mu);
+-    int r = 0;
+-    while (g_done < fence) if ((r = pthread_cond_timedwait(&g_cv, &g_mu, &dl))) break;
++    while (g_done < fence) {
++        if (pthread_cond_timedwait(&g_cv, &g_mu, &dl) != 0) break;
++    }
+     int ok = g_done >= fence;
+     pthread_mutex_unlock(&g_mu);
+@@ -1130,5 +1149,5 @@
+ // Cache tables on the replay hot path always use nvn_hmap (C hash, keys not boxed); the table stores CFBridgingRetain'ed objects, CFRelease'd on replace / delete
+ static void hm_rel(void *v) { CFRelease(v); }
+-static __unsafe_unretained id hm_get_id(const nvn_hmap *m, const void *k) { return (__bridge id)nvn_hm_get(m, k); }
++static id hm_get_id(const nvn_hmap *m, const void *k) { return (__bridge id)nvn_hm_get(m, k); }
+ static void hm_put_id(nvn_hmap *m, const void *k, id o) { void *old = nvn_hm_put(m, k, (void *)CFBridgingRetain(o)); if (old) CFRelease(old); }
+ static void hm_del_id(nvn_hmap *m, const void *k) { void *old = nvn_hm_del(m, k); if (old) CFRelease(old); }
+@@ -1138,5 +1157,5 @@
+ // Serial table generation: +1 when entries are added / removed or a packaged texture is replaced. Downstream caches (texture views, programs) record the generation at fetch time; if it is unchanged they can be used directly without another table lookup
+ static _Atomic uint64_t g_ser_gen = 1;
+-static __unsafe_unretained id serial_get(uint64_t k) { pthread_mutex_lock(&g_smu); __unsafe_unretained id o = hm_get_id(&g_by_serial, &k); pthread_mutex_unlock(&g_smu); return o; }
++static id serial_get(uint64_t k) { pthread_mutex_lock(&g_smu); id o = hm_get_id(&g_by_serial, &k); pthread_mutex_unlock(&g_smu); return o; }
+ static void serial_put(uint64_t k, id o) { pthread_mutex_lock(&g_smu); id old = hm_get_id(&g_by_serial, &k); if (old) defer_obj_release(old); hm_put_id(&g_by_serial, &k, o); g_ser_gen++; pthread_mutex_unlock(&g_smu); }
+ static void serial_del(uint64_t k) { pthread_mutex_lock(&g_smu); id old = hm_get_id(&g_by_serial, &k); if (old) defer_obj_release(old); hm_del_id(&g_by_serial, &k); g_ser_gen++; pthread_mutex_unlock(&g_smu); }
+@@ -1157,5 +1176,5 @@
+ }
+ #endif
+-static uint64_t g_pkg_uploads, g_pkg_reuploads, g_pkg_miss;
++static _Atomic uint64_t g_pkg_uploads, g_pkg_reuploads, g_pkg_miss;
+ static uint64_t g_pfv_upgrades;
+ // DM_NVN_DIRTYCHECK=1（诊断，对照真值）：每次使用都全量哈希池内容，变了却没被脏页跟踪检出 = 漏检
+@@ -1636,9 +1655,18 @@
+         t->d.format!=NVN_FORMAT_DEPTH24;
+ }
+-static void pjdv_prepare_internal_target(const tex_t *t, BOOL discard) {
++static void pjdv_prepare_internal_target(const tex_t *t, BOOL discard, BOOL outputGroup) {
+     if (!pjdv_framebuffer_layout(t)) return;
+     id existing=serial_get(t->serial);
+-    if (existing && (![existing conformsToProtocol:@protocol(MTLTexture)] ||
+-        [(id<MTLTexture>)existing width] != 1280 || [[(id<MTLTexture>)existing label] isEqual:PJDVNativeFramebuffer])) return;
++    const NSUInteger desiredH=(outputGroup || (t->d.flags & NVN_TEXTURE_FLAGS_DISPLAY) || xv_present(t->serial)) ? 1080 : g_pjdv_internal_height;
++    if(existing) {
++        if(![existing conformsToProtocol:@protocol(MTLTexture)]) return;
++        id<MTLTexture> old=existing;
++        if(old.height==desiredH || [old.label isEqual:PJDVNativeFramebuffer])return;
++        // A display depth buffer also receives standalone clears. Keep the
++        // larger backing. pass_dims clips it to the color surface if reused.
++        if(old.height==1080 && (old.pixelFormat==MTLPixelFormatDepth32Float ||
++            old.pixelFormat==MTLPixelFormatDepth16Unorm))return;
++        if(old.width!=1280 && old.width!=1920 && !macSceneSize((unsigned)old.width,(unsigned)old.height))return;
++    }
+     MTLTextureDescriptor *desc = tex_desc(t, 0);
+     if (!desc || !(desc.usage & MTLTextureUsageRenderTarget)) return;
+@@ -1651,5 +1679,5 @@
+         default: return;
+     }
+-    desc.height = g_pjdv_internal_height;
++    desc.height = desiredH;
+     desc.width = desc.height * 16 / 9;
+     id<MTLTexture> target = [g_dev newTextureWithDescriptor:desc];
+@@ -1672,4 +1700,6 @@
+ static double pjdv_framebuffer_scale(const tex_t *t, NSUInteger width, NSUInteger height) {
+     if (!t || t->d.width != 1280 || t->d.height != 720) return 1.0;
++    if (width == 1440 && height == 810) return 1.125;
++    if (width == 1600 && height == 900) return 1.25;
+     if (width == 1920 && height == 1080) return 1.5;
+     if (width == 2560 && height == 1440) return 2.0;
+@@ -1780,5 +1810,5 @@
+     long f = (long)atomic_load(&g_cur_frame); return (uint64_t)f==g_pjdv_dump_frame || (a0 >= 0 && f >= a0 && f <= a1);
+ }
+-#define PD(...) do { if (passdump()) { fprintf(stderr, "[pass] F%llu ", (unsigned long long)atomic_load(&g_cur_frame)); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
++#define PD(fmt, ...) do { if (passdump()) macWriteRecord(stderr, "[pass] F%llu " fmt "\n", (unsigned long long)atomic_load(&g_cur_frame), ##__VA_ARGS__); } while (0)
+ static void blit_note(void) { if (g_enc) PD("E %llu 拷贝 / 缓冲更新结束渲染通道", g_stat_pass); }
+ // DM_GFXUSE=<文件>：选角页稳定后（首次 OpenPanel MainMenuButtonRibbon 之后 1 秒起，需 DM_BOOTPROF=1）连续 30 帧里
+@@ -1798,6 +1828,6 @@
+ #define USE_FRAMES 30
+ static void use_exit(void) {
+-    if (g_use == USE_WAIT) fprintf(stderr, "[dm] 【红】DM_GFXUSE 时间窗始终没开：dm_prof_ribbon_ns() = %llu（需 DM_BOOTPROF=1 且宿主含面板打点）\n", (unsigned long long)dm_prof_ribbon_ns());
+-    else if (g_use == USE_REC) fprintf(stderr, "[dm] 【红】DM_GFXUSE 只记了 %ld 帧（不足 %d）即退出，文件未完整\n", (long)atomic_load(&g_cur_frame) - g_use_f0, USE_FRAMES);
++    if (g_use == USE_WAIT) macWriteRecord(stderr, "[dm] 【红】DM_GFXUSE 时间窗始终没开：dm_prof_ribbon_ns() = %llu（需 DM_BOOTPROF=1 且宿主含面板打点）\n", (unsigned long long)dm_prof_ribbon_ns());
++    else if (g_use == USE_REC) macWriteRecord(stderr, "[dm] 【红】DM_GFXUSE 只记了 %ld 帧（不足 %d）即退出，文件未完整\n", (long)atomic_load(&g_cur_frame) - g_use_f0, USE_FRAMES);
+     if (g_use_f) fflush(g_use_f);
+ }
+@@ -1805,5 +1835,5 @@
+     if (g_use < 0) { const char *e = getenv("DM_GFXUSE"); g_use = USE_OFF;
+         if (e) { g_use_f = fopen(e, "w"); if (!g_use_f) { MLOG("【红】DM_GFXUSE 打不开 %s", e); return; }
+-            fprintf(g_use_f, "kind\tguest_addr\tlen\tfirst_frame\ttex_id\tfmt\twxh\n"); fflush(g_use_f); g_use = USE_WAIT; atexit(use_exit);
++            macWriteRecord(g_use_f, "kind\tguest_addr\tlen\tfirst_frame\ttex_id\tfmt\twxh\n"); fflush(g_use_f); g_use = USE_WAIT; atexit(use_exit);
+             MLOG("[gfxuse] 等面板事件：首次 OpenPanel MainMenuButtonRibbon 后 1 秒起记 %d 帧 → %s", USE_FRAMES, e); } }
+     long f = (long)atomic_load(&g_cur_frame);
+@@ -1822,6 +1852,6 @@
+     nvn_hm_put(&g_use_seen, k, (void *)1);
+     g_use_rows++;
+-    if (t) fprintf(g_use_f, "%s\t%#llx\t%llu\t%lld\t%d\t%#x\t%ux%u\n", kind, (unsigned long long)addr, (unsigned long long)len, (long long)atomic_load(&g_cur_frame), tid, t->d.format, t->d.width, t->d.height);
+-    else fprintf(g_use_f, "%s\t%#llx\t%llu\t%lld\t\t\t\n", kind, (unsigned long long)addr, (unsigned long long)len, (long long)atomic_load(&g_cur_frame));
++    if (t) macWriteRecord(g_use_f, "%s\t%#llx\t%llu\t%lld\t%d\t%#x\t%ux%u\n", kind, (unsigned long long)addr, (unsigned long long)len, (long long)atomic_load(&g_cur_frame), tid, t->d.format, t->d.width, t->d.height);
++    else macWriteRecord(g_use_f, "%s\t%#llx\t%llu\t%lld\t\t\t\n", kind, (unsigned long long)addr, (unsigned long long)len, (long long)atomic_load(&g_cur_frame));
+ }
+ static uint64_t att_bytes(id<MTLTexture> t, NSUInteger level) {
+@@ -1881,5 +1911,5 @@
+     for (int i = 0; i < PG_RING; i++) { NSError *er = nil; g_pg_buf[i] = [g_dev newCounterSampleBufferWithDescriptor:d error:&er]; if (!g_pg_buf[i]) { MLOG("【红】计数采样缓冲建不出：%s", er.localizedDescription.UTF8String); return 0; } }
+     if (!(g_pg_f = fopen(e, "w"))) { MLOG("【红】DM_NVN_PASSGPU 打不开 %s", e); return 0; }
+-    fprintf(g_pg_f, "frame\tidx\tkind\tgpu_ms\tinc_ms\tw\th\tfmt0\tdfmt\tload\tdraws\tt0_ns\tt1_ns\tpass\n");
++    macWriteRecord(g_pg_f, "frame\tidx\tkind\tgpu_ms\tinc_ms\tw\th\tfmt0\tdfmt\tload\tdraws\tt0_ns\tt1_ns\tpass\n");
+     MLOG("[passgpu] 逐通道 GPU 计时 → %s", e);
+     return g_pg = 1;
+@@ -1950,5 +1980,5 @@
+             double inc = b > prev_end ? (b - (a > prev_end ? a : prev_end)) / 1e6 : 0;
+             if (b > prev_end) prev_end = b;
+-            fprintf(g_pg_f, "%llu\t%d\t%c\t%.4f\t%.4f\t%d\t%d\t%u\t%u\t%s\t%d\t%llu\t%llu\t%llu\n", (unsigned long long)p->frame, p->idx, p->kind ? 'C' : 'R', ms, inc,
++            macWriteRecord(g_pg_f, "%llu\t%d\t%c\t%.4f\t%.4f\t%d\t%d\t%u\t%u\t%s\t%d\t%llu\t%llu\t%llu\n", (unsigned long long)p->frame, p->idx, p->kind ? 'C' : 'R', ms, inc,
+                     p->w, p->h, p->cfmt0, p->dfmt, p->load, p->draws, (unsigned long long)a, (unsigned long long)b, (unsigned long long)p->pass);
+             if (p->idx < 256 && p->frame > 300) { pg_stat *st = &g_pg_st[p->idx]; st->sum += inc; st->n++; st->last = inc; st->meta = *p; }
+@@ -2025,4 +2055,5 @@
+ static int xv_trial_get(uint64_t tag, int add) { for (int i = 0; i < g_xv_ntrial; i++) if (g_xv_trial[i].tag == tag) return g_xv_trial[i].good += add; if (g_xv_ntrial < 128) { g_xv_trial[g_xv_ntrial].tag = tag; return g_xv_trial[g_xv_ntrial++].good = add; } return 0; }
+ static uint64_t g_xv_present[128]; static int g_xv_npresent;
++static pthread_mutex_t macWindowLock=PTHREAD_MUTEX_INITIALIZER;
+ static uint64_t g_xv_dc, g_xv_viol;
+ typedef struct { uint64_t ser; uint32_t lv, sl; uint8_t good; } xv_touch;
+@@ -2036,6 +2067,9 @@
+     const char *p = getenv("DM_XV_FILE"); if (!p || !*p) return;
+     FILE *f = fopen(p, "r"); if (!f) return;
+-    char line[256], why[160]; unsigned long long tag; int ch, n = 0;
+-    while (fgets(line, sizeof line, f) && g_xv_ndis < 128) if (sscanf(line, "%llx\t%159[^\t]\t%d", &tag, why, &ch) >= 1) g_xv_disabled[g_xv_ndis++] = tag, n++;
++    uint64_t tag; int n = 0;
++    while (g_xv_ndis < 128 && macReadXVTag(f, &tag)) {
++        g_xv_disabled[g_xv_ndis++] = tag;
++        ++n;
++    }
+     fclose(f); MLOG("读到 %d 条禁用记录", n);
+ }
+@@ -2058,5 +2092,5 @@
+     int seen = xv_disabled(e->tag); if (!seen && g_xv_ndis < 128) g_xv_disabled[g_xv_ndis++] = e->tag;
+     MLOG("【红】xv 标签=%016llx 贴图=%llu 级=%u 层=%u 原因=%s 通道=%llu", (unsigned long long)e->tag, (unsigned long long)e->ser, e->lv, e->sl, why, (unsigned long long)g_stat_pass);
+-    const char *p = getenv("DM_XV_FILE"); if (p && *p) { FILE *f = fopen(p, "a"); if (f) { fprintf(f, "%016llx\t%s\t%llu\n", (unsigned long long)e->tag, why, (unsigned long long)g_stat_pass); fclose(f); } }
++    const char *p = getenv("DM_XV_FILE"); if (p && *p) { FILE *f = fopen(p, "a"); if (f) { macWriteRecord(f, "%016llx\t%s\t%llu\n", (unsigned long long)e->tag, why, (unsigned long long)g_stat_pass); fclose(f); } }
+     xv_drop_all_of(e->ser);
+ }
+@@ -2065,9 +2099,22 @@
+ static void xv_touch_add(uint64_t ser, uint32_t lv, uint32_t sl, int good) { for (int i = 0; i < g_xv_ntouch; i++) if (g_xv_touch[i].ser == ser && g_xv_touch[i].lv == lv && g_xv_touch[i].sl == sl) return; if (g_xv_ntouch < 128) g_xv_touch[g_xv_ntouch++] = (xv_touch){ser, lv, sl, (uint8_t)good}; }
+ static int xv_first_good(uint64_t ser, uint32_t lv, uint32_t sl) { for (int i = 0; i < g_xv_ntouch; i++) if (g_xv_touch[i].ser == ser && g_xv_touch[i].lv == lv && g_xv_touch[i].sl == sl) return g_xv_touch[i].good; return 0; }
+-static int xv_present(uint64_t ser) { for (int i = 0; i < g_xv_npresent; i++) if (g_xv_present[i] == ser) return 1; return 0; }
++static int macFindWindow(uint64_t ser) {
++    for(int i=0;i<g_xv_npresent;i++)if(g_xv_present[i]==ser)return 1;
++    return 0;
++}
++static int xv_present(uint64_t ser) {
++    pthread_mutex_lock(&macWindowLock);
++    int found=macFindWindow(ser);
++    pthread_mutex_unlock(&macWindowLock);
++    return found;
++}
+ static void xv_forward(void);
+ static int tbdr_on(void);
+ static int xv_on(void) { static int off = -1; if (off < 0) { const char *e = getenv("DM_NVN_XV"); off = e && !strcmp(e, "0"); } return !off && tbdr_on(); }
+-void mtl_xv_window_tex(uint64_t serial) { if (!xv_present(serial) && g_xv_npresent < 128) g_xv_present[g_xv_npresent++] = serial; }   // 窗口（交换链）贴图：永不进账本 | Window (swapchain) texture: never enters the ledger
++void mtl_xv_window_tex(uint64_t serial) {
++    pthread_mutex_lock(&macWindowLock);
++    if(serial && !macFindWindow(serial) && g_xv_npresent<128)g_xv_present[g_xv_npresent++]=serial;
++    pthread_mutex_unlock(&macWindowLock);
++}   // 窗口（交换链）贴图：永不进账本 | Window (swapchain) texture: never enters the ledger
+ void xv_test_counts(int *dc, int *viol) { if (dc) *dc = (int)g_xv_dc; if (viol) *viol = (int)g_xv_viol; }
+ static void sd_finish(void);
+@@ -2077,5 +2124,5 @@
+ // the first draw does not blend and writes all channels, every covered pixel is rewritten by it, and the original content is not visible (Switch immediate-mode rendering has no such cost; on TBDR load = reading the whole thing from memory into the tile)
+ #if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+-#include "chart120/replay_geometry.inc"
++#include "PJDVMacReplay.inc"
+ #include "chart120/note_quad_resolver.inc"
+ #include "chart120/target_ring.inc"
+@@ -2429,5 +2476,5 @@
+ static _Atomic int g_warm_running;   // 后台预热还没跑完（进局读取画面据此多等一会儿，见 mtl_warm_wait） | Background warm-up has not finished yet (the loading screen on entering a run waits a little longer based on this, see mtl_warm_wait)
+ static uint64_t g_warm_shaders, g_warm_rps, g_warm_cps, g_warm_skip_fz;
+-static uint64_t g_warm_claim_shaders, g_warm_claim_rps, g_warm_claim_cps;
++static _Atomic uint64_t g_warm_claim_shaders, g_warm_claim_rps, g_warm_claim_cps;
+ static id<MTLFunction> bf_fn(NvShader *fs, const int *fx, uint8_t fbmask, const uint8_t *lmap);
+ static int rt_range_bindings_ro(NSDictionary *j);
+@@ -2765,5 +2812,5 @@
+ }
+ static const prog_t *lp;static uint64_t lser,lgen;static NvProg *lpr;
+-static __unsafe_unretained NvProg *prog_get(const prog_t *cp) {   // 只在提交线程调用 | Called only on the submit thread
++static NvProg *prog_get(const prog_t *cp) {   // 只在提交线程调用 | Called only on the submit thread
+     prog_t *p = (prog_t *)cp;
+     // Session-owned fast lookup is invalidated before guest data is reset.   // 上次结果：同一对象、同一序号且序号表未变即直接用 | Last result: same object, same serial and unchanged serial table means it is used directly
+@@ -2825,5 +2872,5 @@
+     pthread_mutex_unlock(&g_rmu);
+ }
+-static MTLTextureType ttype(int target, int fallback) {
++static MTLTextureType ttype(int target, MTLTextureType fallback) {
+     switch (target) { case 0: return MTLTextureType1D; case 1: case 7: return MTLTextureType2D; case 2: return MTLTextureType3D;
+         case 3: return MTLTextureType1DArray; case 4: return MTLTextureType2DArray; case 5: return MTLTextureType2DMultisample;
+@@ -3141,5 +3188,5 @@
+     return ps;
+ }
+-static __unsafe_unretained id<MTLRenderPipelineState> pso_get(NvProg *pr, MTLRenderPassDescriptor *unused) {
++static id<MTLRenderPipelineState> pso_get(NvProg *pr, MTLRenderPassDescriptor *unused) {
+     (void)unused;
+     __unsafe_unretained NvShader *vs = pr->sh[0], *fs = pr->sh[1];
+@@ -3199,5 +3246,5 @@
+             NSString *txt;
+ #if DM_GAME_M39
+-            if ([path isEqual:g_priority_pso_path]) {
++            if ([path isEqual:g_priority_pso_path] || [path.lastPathComponent isEqual:@"MacPipelineWarm.tsv"]) {
+                 NSMutableString *verified = [NSMutableString string];
+                 for (NSString *k in pjdv_priority_read(path)) [verified appendFormat:@"R\t%@\n", k];
+@@ -3247,4 +3294,5 @@
+              g_warm_shaders, g_warm_rps, g_warm_skip_fz, g_warm_cps, (bp_now() - g_warm_t0) / 1e6);
+     }
++    MLOG("MacFX prewarm ready shaders=%d pipelines=%d", (int)g_warm_shaders,(int)g_warm_rps);
+     atomic_store(&g_warm_running, 0);
+ }
+@@ -3271,4 +3319,6 @@
+ #if DM_GAME_M39
+         pjdv_priority_configure();
++        NSString *macSeeds=[g_shmap_path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"MacPipelineWarm.tsv"];
++        if ([NSFileManager.defaultManager fileExistsAtPath:macSeeds]) [all addObject:macSeeds];
+         if (g_priority_pso_path && [NSFileManager.defaultManager fileExistsAtPath:g_priority_pso_path])
+             [all addObject:g_priority_pso_path];
+@@ -3638,5 +3688,6 @@
+ static NSMutableArray *g_pjdv_input_readbacks;
+ static uint64_t g_pjdv_input_frame=UINT64_MAX;
+-#include "pjdv_fxaa.h"
++#include "MacFXAA.h"
++#include "MacScene.inc"
+ #include "pjdv_scene_history.h"
+ static PJDVSceneHistory g_pjdv_scene_history;
+@@ -3745,4 +3796,7 @@
+             int tid = reg < 128 ? (int)(S.tex[nvn_stage][reg] & 0xfffff) : 0;
+             void *tv = NULL; uint64_t trid = tid ? tex_fast_rid(tid, &tv) : 0; __unsafe_unretained id<MTLTexture> t = (__bridge id<MTLTexture>)tv;
++            if (macComposite && nvn_stage==1 && reg==0 && tid==macSourceID && !strcmp(sh->key,"a6425740fca44220_b")) {
++                t=macComposite;trid=pjdv_texture_id(t);
++            }
+             if (t && tid < g_ntreg) use_rec("tex", (uint64_t)g_treg[tid].t.mem, g_treg[tid].t.L.size, tid, &g_treg[tid].t);
+             if(t && passdump() && getenv("DM_NVN_TEXDUMP_INPUT") && tid<g_ntreg){
+@@ -4059,5 +4113,7 @@
+         int xvdead = xvcand && xv_trial_get(xtag, 0) >= XV_TRIAL;   // 过了试用期才真的不写回 | Only after the trial period is the write-back really skipped
+         if (xvcand && !xvdead) xv_set(t->ser, t->lv, t->sl, XV_PROBE, xtag);   // 试用期：照常写回，只跟踪下一次触碰 | Trial period: write back as usual, only track the next touch
+-        int dead = t->state == 2 || udc_dead || xvdead; MTLStoreAction sa = dead ? MTLStoreActionDontCare : MTLStoreActionStore;
++        int dead = t->state == 2 || udc_dead || xvdead;
++        if (t->depth==1 && (macActiveMode==PJTemporal || macActiveMode==PJProbe) && t->ser==macDepthID) dead=0;
++        MTLStoreAction sa = dead ? MTLStoreActionDontCare : MTLStoreActionStore;
+         if (xvdead) { xv_set(t->ser, t->lv, t->sl, XV_INVALID, xtag); g_xv_dc++; }
+         if (t->depth == 1) [g_enc setDepthStoreAction:sa]; else if (t->depth == 2) [g_enc setStencilStoreAction:sa]; else [g_enc setColorStoreAction:sa atIndex:(NSUInteger)t->idx];
+@@ -4773,5 +4829,6 @@
+     typeof(S) save; memcpy(&save, &S, sizeof S); p_scissor sc = R.sc; int has_sc = R.has_sc; int vis = g_vis_counting;
+     const uint8_t *en0 = g_exec_next; g_defer_replaying = 1; g_exec_next = NULL;
+-    for (int gi, after = 0; (gi = defer_next(1, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born;   // 按创建先后：各组 P 区间不交叠且先后排列，组序即原绘制顺序 | In creation order: the groups' P ranges do not overlap and are arranged in sequence, so the group order is the original draw order
++    uint64_t after = 0;
++    for (int gi; (gi = defer_next(1, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born;   // 按创建先后：各组 P 区间不交叠且先后排列，组序即原绘制顺序 | In creation order: the groups' P ranges do not overlap and are arranged in sequence, so the group order is the original draw order
+         g_defer_cur = d; if (d->reset_between) g_vis_counting = 0;
+         { static int once; if (!once++) MLOG("推迟合并通道：首例 通道 %llu，组 %d 回放绘制 %d 次", g_stat_pass, gi, d->n); }   // 多组时首个回放前可能已建多组，不能按 g_defer_n == 1 判 | With multiple groups, several groups may already have been created before the first replay, so it cannot be judged by g_defer_n == 1
+@@ -4787,5 +4844,6 @@
+     if (g_enc) { enc_r_end(g_enc); g_enc = nil; }
+     typeof(S) save; memcpy(&save, &S, sizeof S); p_set_rt rt = R.rt; g_defer_replaying = 1;
+-    for (int gi, after = 0; (gi = defer_next(0, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born; g_defer_cur = d; R.rt = d->p_rt; R.has_rt = 1; memcpy(R.clear_c, d->clear_c, 8); memcpy(R.cc, d->cc, sizeof R.cc);
++    uint64_t after = 0;
++    for (int gi; (gi = defer_next(0, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born; g_defer_cur = d; R.rt = d->p_rt; R.has_rt = 1; memcpy(R.clear_c, d->clear_c, 8); memcpy(R.cc, d->cc, sizeof R.cc);
+         R.clear_d = d->clear_d; R.clear_s = d->clear_s; R.cd = d->cd; R.cs = d->cs;
+         for (int i = 0; i < d->n; i++) { defer_snap *z = &d->snap[i]; memcpy(&S, z->S_, sizeof S); args_dirty_all(); R.sc = z->sc; R.has_sc = z->has_sc; g_pso_dirty = g_dss_dirty = 1; g_pso_lmap = z->pm; draw(z->idx ? NULL : &z->dw, z->idx ? &z->di : NULL); }
+@@ -4918,5 +4976,6 @@
+     // Chained: this render pass is exactly the Q of upstream groups (they are at_q, waiting to be replayed when this render pass opens), and this render pass is itself deferred as a whole -- the upstream groups are merged into the new group in creation order:
+     // the target space of an upstream group = this render pass's targets = the new group's P targets, and the snapshot's mapping is composed as pm' = upstream lmap o pm; the upstream clears are already in R and are carried along with the new group below
+-    for (int gi, after = 0; (gi = defer_next(1, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born; if (d == &g_defer) continue;
++    uint64_t after = 0;
++    for (int gi; (gi = defer_next(1, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born; if (d == &g_defer) continue;
+         for (int k = 0; k < 8; k++) if (d->lmap[k] != 0xff && d->lmap[k] != k) { g_defer.reason = 18; goto fail; }   // 只并恒等映射的上游组（见 defer_q_superset） | Only merge in upstream groups with an identity mapping (see defer_q_superset)
+         for (int i = 0; i < d->n; i++) { defer_snap z = d->snap[i]; uint8_t pm[8]; for (int k = 0; k < 8; k++) pm[k] = d->lmap[k] == 0xff || d->lmap[k] >= 8 ? 0xff : z.pm[d->lmap[k]];
+@@ -5199,5 +5258,5 @@
+                 MTLPixelFormat apf = (MTLPixelFormat)apf_;
+                 if (!tv || (tv.parentTexture && (tv.parentRelativeLevel || tv.parentRelativeSlice)) || tv.pixelFormat != apf) {
+-                    static int lg; if (lg++ < 8) LOG("[nvn-mtl] 片上读合并：槽 %d 采样视图（起始级 %lu 层 %lu 格式 %lu）与附件（第 0 级第 0 层 格式 %lu）不符，不合并（帧 %llu 通道 %llu）", b->reg,
++                    static int lg; if (lg++ < 8) MLOG("片上读合并：槽 %d 采样视图（起始级 %lu 层 %lu 格式 %lu）与附件（第 0 级第 0 层 格式 %lu）不符，不合并（帧 %llu 通道 %llu）", b->reg,
+                         tv && tv.parentTexture ? (unsigned long)tv.parentRelativeLevel : 0ul, tv && tv.parentTexture ? (unsigned long)tv.parentRelativeSlice : 0ul, (unsigned long)tv.pixelFormat, (unsigned long)apf,
+                         (unsigned long long)atomic_load(&g_cur_frame), g_stat_pass);
+@@ -5493,9 +5552,25 @@
+     if (!g_enc) { g_fd_dw = dw; g_fd_di = di; }
+ #if DM_NVN_M3 && !TARGET_OS_SIMULATOR
+-    pjStartCandidate = !g_enc && pjReplayEnabled() && dw && dw->first == 0 && dw->count == 4 &&
++    if(macComposite)g_args_dirty[1]=1;
++    macFXClear();
++    const BOOL isComposition = !g_enc && dw && dw->first == 0 && dw->count == 4 &&
+         dw->prim == 5 && S.nattr == 0 && pr->sh[0] && pr->sh[1] &&
+         !strcmp(pr->sh[0]->key,"88b04564c96e5987_b") && !strcmp(pr->sh[1]->key,"a6425740fca44220_b") &&
+         !(S.color.blend_en & 1) && (S.chmask.mask & 15) == 15 && !S.ds.dt && !S.ds.dw && !S.ds.st &&
+         !S.ms.a2c && S.poly.mode == NVN_POLYGON_MODE_FILL && S.poly.cull==NVN_FACE_NONE;
++    pjStartCandidate = isComposition && pjReplayEnabled();
++    if(macTraces<8 && pr->sh[1] && !strcmp(pr->sh[1]->key,"a6425740fca44220_b")) {
++        MLOG("MacFX scene candidate=%d mode=%d rt=%d tid=%u",isComposition,(int)atomic_load(&g_pjdv_upscale_mode),R.rt.n,(unsigned)(S.tex[1][0]&0xfffff));
++        ++macTraces;
++    }
++    if (isComposition && (macUseHDLayer || g_pjdv_internal_height==900 || g_pjdv_internal_height==810))macSceneCompose();
++    if (pr->sh[1] && R.rt.depth && R.rt.depth->d.width==1280 &&
++        (!strcmp(pr->sh[1]->key,"90852c50e9f95f0f_b") || !strcmp(pr->sh[1]->key,"0d90f1c8c28b24fc_b"))) {
++        macDepthID=R.rt.depth->serial;
++        macDepth=serial_get(macDepthID);
++        macDepthFrame=atomic_load(&g_cur_frame);
++        if(S.ds.dt && S.ds.df!=NVN_DEPTH_FUNC_ALWAYS && S.ds.df!=NVN_DEPTH_FUNC_EQUAL)
++            macReverse=(S.ds.df==NVN_DEPTH_FUNC_GREATER || S.ds.df==NVN_DEPTH_FUNC_GEQUAL);
++    }
+ #endif
+     id<MTLRenderCommandEncoder> en = rp_begin_ex(mode);
+@@ -5550,4 +5625,7 @@
+         (MTLViewport){S.vp[0][0]*scale, S.vp[0][1]*scale+vo, S.vp[0][2]*scale, S.vp[0][3]*scale*vs, S.dr[0], S.dr[1]} :
+         (MTLViewport){0, vo, tw, th*vs, 0, 1};
++    if ((macActiveMode==PJTemporal || macActiveMode==PJProbe) && atomic_load(&g_pjdv_upscale_mode) &&
++        g_pass.hd && tw==1600 && th==900 && g_pass.cfmt[0]==MTLPixelFormatRGBA16Float &&
++        vp.width==tw && vp.height==th)macJitterViewport(&vp,atomic_load(&g_cur_frame));
+     enc_r_viewport(en, vp);
+     MTLScissorRect sc = {0, 0, tw, th};
+@@ -5627,5 +5705,6 @@
+     g_stat_draw++;
+     { static int tg; if (!tg) { tg = 1; const char *e = getenv("DM_TEST_GHOST"); float v[8];   // 测试开关 DM_TEST_GHOST=px,py,gx,gy,gw,gh,cx,cy（归一化；按下点、格网、跟手图中心）：不经前端直接开跟手图（Mac 宿主截图验证用） | Test switch DM_TEST_GHOST=px,py,gx,gy,gw,gh,cx,cy (normalized; press point, grid, center of the drag-follow image): turns on the drag-follow image directly without going through the front end (for Mac host screenshot verification)
+-        if (e && sscanf(e, "%f,%f,%f,%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) == 8) mtl_ui_ghost(1, v[0], v[1], &v[2], v[6], v[7]); } }
++        if (macNormalized(e, v, 8, 0) && v[4] > 0 && v[5] > 0)
++            mtl_ui_ghost(1, v[0], v[1], &v[2], v[6], v[7]); } }
+     if (dw && atomic_load(&g_ghost_on)) ghost_note(dw);
+     if (enc_label_on() && !g_el_draws++ && pr->sh[1]) { memcpy(g_el_key, pr->sh[1]->key, 8); g_el_key[8] = 0; }
+@@ -5880,15 +5959,23 @@
+     for(int i=0;i<rt->n && i<8;i++) if(rt->color[i]) attachments[count++]=rt->color[i];
+     if(rt->depth) attachments[count++]=rt->depth;
+-    BOOL hasHigh=NO,hasNative=NO;
++    BOOL hasHigh=NO,hasNative=NO,outputGroup=NO,mixed=NO;
++    NSUInteger primaryHeight=0;
++    for(int i=0;i<count;i++)
++        if((attachments[i]->d.flags & NVN_TEXTURE_FLAGS_DISPLAY) || xv_present(attachments[i]->serial))outputGroup=YES;
++    if(g_pjdv_internal_height==720 && !outputGroup)return;
+     for(int i=0;i<count;i++){
+         const tex_t *t=attachments[i];
+-        pjdv_prepare_internal_target(t,NO);
++        pjdv_prepare_internal_target(t,NO,outputGroup);
+         id backing=serial_get(t->serial);
+-        if ([backing conformsToProtocol:@protocol(MTLTexture)] && pjdv_is_promoted(t,backing)) hasHigh=YES;
++        if ([backing conformsToProtocol:@protocol(MTLTexture)] && pjdv_is_promoted(t,backing)) {
++            if(primaryHeight && primaryHeight!=[(id<MTLTexture>)backing height] &&
++                !(t==rt->depth && primaryHeight<[(id<MTLTexture>)backing height]))mixed=YES;
++            primaryHeight=[(id<MTLTexture>)backing height];hasHigh=YES;
++        }
+         else hasNative=YES;
+     }
+     // All attachments in a Metal pass use one raster coordinate system.
+     // An incompatible depth/extra color target must not silently crop its peers.
+-    if(hasHigh && hasNative) for(int i=0;i<count;i++) pjdv_pin_guest_size(attachments[i]);
++    if(mixed || (hasHigh && hasNative)) for(int i=0;i<count;i++) pjdv_pin_guest_size(attachments[i]);
+ }
+ // Storage images use integer coordinates. A texture created with IMAGE may
+@@ -6257,5 +6344,5 @@
+     if (pjdv_promotes_guest_framebuffer() && c->tex && !c->r.xoffset && !c->r.yoffset && !c->r.zoffset &&
+         c->r.width == 1280 && c->r.height == 720 && c->r.depth == 1 && (c->mask & 15) == 15)
+-        pjdv_prepare_internal_target(c->tex, 1);
++        pjdv_prepare_internal_target(c->tex, 1, NO);
+     id<MTLTexture> t = tex_mtl(c->tex);
+     PD("X ser=%llu 视图格式 %#x 区域 %d,%d,%d %dx%dx%d 掩码 %#x %s %g,%g,%g,%g", c->tex->serial, c->has_view && c->view.set_format ? c->view.format : -1, c->r.xoffset, c->r.yoffset, c->r.zoffset, c->r.width, c->r.height, c->r.depth, c->mask,
+@@ -6361,10 +6448,7 @@
+ static _Atomic int g_note_display_active;
+ static _Atomic uint64_t g_note_display_epoch = 1;
+-extern id<MTLTexture> pjdv_note_replay_copy(uint64_t, uint64_t) __attribute__((weak_import));
+ #include "chart120/pjdv_note_snapshot.h"
+ extern int pjdv_note_snapshot_copy_for_frame(uint64_t, PJDVNoteSnapshot *) __attribute__((weak_import));
+ extern void pjdv_note_snapshot_reset(void) __attribute__((weak_import));
+-extern void pjdv_note_replay_reset(void) __attribute__((weak_import));
+-extern int pjdv_note_quad_resolver_ready(void) __attribute__((weak_import));
+ int pjdv_note_ui_supported(void) {
+ #if TARGET_OS_SIMULATOR || !DM_NVN_M3
+@@ -6372,6 +6456,5 @@
+ #endif
+     if (@available(macCatalyst 17.0, iOS 17.0, macOS 14.0, *)) {
+-        return pjdv_note_replay_copy && pjdv_note_snapshot_copy_for_frame &&
+-               pjdv_note_quad_resolver_ready && pjdv_note_quad_resolver_ready();
++        return pjdv_note_snapshot_copy_for_frame && pjdv_note_quad_resolver_ready();
+     }
+     return 0;
+@@ -6381,10 +6464,9 @@
+         atomic_fetch_add(&g_note_display_epoch, 1);
+         if (pjdv_note_snapshot_reset) pjdv_note_snapshot_reset();
+-        if (pjdv_note_replay_reset) pjdv_note_replay_reset();
++        pjdv_note_replay_reset();
+     }
+ }
+ int pjdv_note_display_active(void) {
+-    return atomic_load(&g_note_display_active) && pjdv_note_replay_copy != NULL &&
+-           !atomic_load(&g_game_fg_mode);
++    return atomic_load(&g_note_display_active) && !atomic_load(&g_game_fg_mode);
+ }
+ static _Atomic int g_game_fg_previous_link;
+@@ -6628,5 +6710,6 @@
+                 if (g_enc && g_enc_mode != 1 && !pend && R.has_rt && tbdr_on() && rt_same(&R.rt, r)) { g_rt_merged = 1; if (!g_rt_merge_n++) MLOG("同目标续用：首例 通道 %llu", g_stat_pass); PD("M %llu 同目标续用通道", g_stat_pass); R.rt = *r; break; }
+                 rp_flush();
+-                if(pjdv_promotes_guest_framebuffer()) pjdv_prepare_framebuffer_group(r);
++                if(g_pjdv_internal_height==720 && atomic_load(&g_pjdv_upscale_mode))macUseHDLayer=true;
++                if(pjdv_promotes_guest_framebuffer() || macUseHDLayer) pjdv_prepare_framebuffer_group(r);
+                 R.rt = *r; R.has_rt = 1; break;
+             }
+@@ -6687,5 +6770,5 @@
+ static id<MTLRenderPipelineState> g_blit_pso; static MTLPixelFormat g_blit_fmt;
+ static id<MTLSamplerState> g_blit_samp;
+-static uint64_t g_present_n;
++static _Atomic uint64_t g_present_n;
+ uint64_t mtl_present_count(void) { return g_present_n; }   // 实际出图次数（发热归因 DM_HEAT 算出图帧率） | Actual present count (heat attribution DM_HEAT computes the present frame rate)
+ void mtl_res_snapshot(mtl_res_count *out) {
+@@ -6719,5 +6802,5 @@
+     mtl_res_snapshot(&c);
+     int dl, du; uint64_t da; nvn_dirty_slot_stats(&dl, &du, &da);
+-    LOG("[nvn] 资源计数 拍 %u %s：渲染管线 %u 计算管线 %u 着色器 %u 深度模板 %u view非空 %u view槽 %u 存活贴图 %u 内存池存活 %u 内存池累计 %llu 采样器view非空 %u 脏页区间存活 %d 脏页区间累计 %llu c1缓冲 %u c1字节 %llu c1实际 %llu",
++    MAC_HOST_LOG("[nvn] 资源计数 拍 %u %s：渲染管线 %u 计算管线 %u 着色器 %u 深度模板 %u view非空 %u view槽 %u 存活贴图 %u 内存池存活 %u 内存池累计 %llu 采样器view非空 %u 脏页区间存活 %d 脏页区间累计 %llu c1缓冲 %u c1字节 %llu c1实际 %llu",
+         tick, why, c.pso, c.cps, c.shaders, c.dss, c.view_nonnull, c.view_slots, c.live_tex,
+         c.pools, (unsigned long long)c.pool_adds, c.sview_nonnull, dl, (unsigned long long)da, c.c1_bufs, (unsigned long long)c.c1_alloc, (unsigned long long)c.c1_data);
+@@ -6805,6 +6888,6 @@
+     if (out_w < 0) {
+         out_w = 0;
+-        const char *e = getenv("DM_NVN_SHOT_OUT"); int w = 0, h = 0; char sep = 0, extra = 0;
+-        if (e && sscanf(e, "%d%c%d%c", &w, &sep, &h, &extra) == 3 && sep == 'x' && w > 0 && h > 0) { out_w = w; out_h = h; }
++        (void)macShotSize(getenv("DM_NVN_SHOT_OUT"), &out_w, &out_h);
++
+     }
+     id<MTLTexture> read = src;
+@@ -6946,5 +7029,5 @@
+         [b endEncoding]; [cb commit]; [cb waitUntilCompleted];
+         char path[1024]; snprintf(path, sizeof path, g_td_path, (int)ser); strlcat(path, ".raw", sizeof path);
+-        FILE *f = fopen(path, "wb"); if (f) { fprintf(f, "%lu %lu %lu %lu %zu\n", (unsigned long)w, (unsigned long)h, (unsigned long)dz, (unsigned long)t.pixelFormat, row); fwrite(buf.contents, 1, img * dz, f); fclose(f); }
++        FILE *f = fopen(path, "wb"); if (f) { macWriteRecord(f, "%lu %lu %lu %lu %zu\n", (unsigned long)w, (unsigned long)h, (unsigned long)dz, (unsigned long)t.pixelFormat, row); fwrite(buf.contents, 1, img * dz, f); fclose(f); }
+         MLOG("[texraw] ser=%llu %lux%lux%lu 格式 %lu → %s", ser, (unsigned long)w, (unsigned long)h, (unsigned long)dz, (unsigned long)t.pixelFormat, path);
+     }
+@@ -6964,5 +7047,5 @@
+             if(cb.status==MTLCommandBufferStatusCompleted){
+                 char path[1400];snprintf(path,sizeof path,"%s/pjdv-capture-%ld-depth-%llu-lv%lu.raw",getenv("DM_TEMP"),g_td_frame,ser,(unsigned long)lv);
+-                FILE *f=fopen(path,"wb");if(f){fprintf(f,"%lu %lu %lu %lu\n",(unsigned long)w,(unsigned long)h,(unsigned long)t.pixelFormat,(unsigned long)row);fwrite(rb.contents,1,row*h,f);fclose(f);}
++                FILE *f=fopen(path,"wb");if(f){macWriteRecord(f,"%lu %lu %lu %lu\n",(unsigned long)w,(unsigned long)h,(unsigned long)t.pixelFormat,(unsigned long)row);fwrite(rb.contents,1,row*h,f);fclose(f);}
+                 MLOG("[depthdump] F%ld ser=%llu %lux%lu",g_td_frame,ser,(unsigned long)w,(unsigned long)h);
+             }else MLOG("[depthdump] failed: %s",cb.error.localizedDescription.UTF8String);
+@@ -6979,5 +7062,5 @@
+             if(cb.status==MTLCommandBufferStatusCompleted){
+                 char path[1400];snprintf(path,sizeof path,"%s/pjdv-capture-%ld-cube-%llu-lv%lu.raw",getenv("DM_TEMP"),g_td_frame,ser,(unsigned long)lv);
+-                FILE *f=fopen(path,"wb");if(f){fprintf(f,"%lu %lu 6 115 %zu\n",(unsigned long)w,(unsigned long)h,row);fwrite(readback.contents,1,face*6,f);fclose(f);}
++                FILE *f=fopen(path,"wb");if(f){macWriteRecord(f,"%lu %lu 6 115 %zu\n",(unsigned long)w,(unsigned long)h,row);fwrite(readback.contents,1,face*6,f);fclose(f);}
+             }
+             continue;
+@@ -6992,5 +7075,5 @@
+             [bb endEncoding]; [rc commit]; [rc waitUntilCompleted];
+             char rp_[1024]; snprintf(rp_, sizeof rp_, g_td_path, (int)(ser * 100 + lv)); strlcat(rp_, ".raw", sizeof rp_);
+-            FILE *f = fopen(rp_, "wb"); if (f) { fprintf(f, "%lu %lu %lu %zu\n", (unsigned long)rw, (unsigned long)rh, (unsigned long)t.pixelFormat, rw * bpp); fwrite(rb.contents, 1, rw * rh * bpp, f); fclose(f); }
++            FILE *f = fopen(rp_, "wb"); if (f) { macWriteRecord(f, "%lu %lu %lu %zu\n", (unsigned long)rw, (unsigned long)rh, (unsigned long)t.pixelFormat, rw * bpp); fwrite(rb.contents, 1, rw * rh * bpp, f); fclose(f); }
+         }
+         id<MTLTexture> v = [t newTextureViewWithPixelFormat:t.pixelFormat textureType:MTLTextureType2D levels:NSMakeRange(lv, 1) slices:NSMakeRange(0, 1)];
+@@ -7191,5 +7274,5 @@
+     return 1;
+ }
+-#include "pjdv_game_fg.inc"
++#include "PJDVMacGameFG.inc"
+ static double g_link_it_tin;   // 节拍回调正在上屏的那一帧的入队时刻（只在节拍线程读写） | Enqueue time of the frame the display-link callback is presenting (read and written only on the display-link thread)
+ static void present_acquire_slot(int slot) {
+@@ -7392,21 +7475,35 @@
+     static int rl = -1; static float rr[4]; static FILE *rlf; static pthread_mutex_t rlmu = PTHREAD_MUTEX_INITIALIZER;
+     if (rl < 0) { const char *e = getenv("DM_NVN_REGLUM"), *c = e ? strchr(e, ':') : NULL;
+-        rl = c && sscanf(e, "%f,%f,%f,%f", &rr[0], &rr[1], &rr[2], &rr[3]) == 4 && (rlf = fopen(c + 1, "w")) != NULL;
++        rl = c && c[1] && macReadRegion(e, rr) && (rlf = fopen(c + 1, "w")) != NULL;
+         if (e && !rl) MLOG("【红】DM_NVN_REGLUM 参数或文件无效：%s", e); }
+-    if (rl && (src.pixelFormat == MTLPixelFormatRGBA8Unorm || src.pixelFormat == MTLPixelFormatBGRA8Unorm || src.pixelFormat == MTLPixelFormatRGBA8Unorm_sRGB || src.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB)) {
+-        NSUInteger x0 = (NSUInteger)(rr[0] * src.width), y0 = (NSUInteger)(rr[1] * src.height), w = (NSUInteger)(rr[2] * src.width) - x0, h = (NSUInteger)(rr[3] * src.height) - y0;
+-        id<MTLBuffer> rb = [g_dev newBufferWithLength:w * h * 4 options:MTLResourceStorageModeShared];
+-        id<MTLCommandBuffer> cb = q_cb(); id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
+-        [b copyFromTexture:src sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(x0, y0, 0) sourceSize:MTLSizeMake(w, h, 1) toBuffer:rb destinationOffset:0 destinationBytesPerRow:w * 4 destinationBytesPerImage:w * h * 4];
+-        [b endEncoding];
+-        unsigned long long n = g_present_n, tns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+-        [cb addCompletedHandler:^(id<MTLCommandBuffer> c) { (void)c; const uint8_t *q = rb.contents; uint64_t sum = 0;
+-            uint8_t g[4096]; NSUInteger ng = 0;   // 隔点取样的灰度小图（每行 / 每列取 1/4，最多 4096 点），随均值一起记下，供逐帧图像相关分析 | Subsampled grayscale thumbnail (every 4th row / column, at most 4096 points), recorded along with the mean, for per-frame image correlation analysis
+-            for (NSUInteger y = 0; y < h; y += 4) for (NSUInteger x = 0; x < w && ng < sizeof g; x += 4) { const uint8_t *px = q + 4 * (y * w + x); g[ng++] = (uint8_t)((px[0] + px[1] + px[2]) / 3); }
+-            for (NSUInteger k = 0; k < w * h; k++) sum += q[4 * k] + q[4 * k + 1] + q[4 * k + 2];
+-            pthread_mutex_lock(&rlmu); fprintf(rlf, "%llu\t%llu\t%.4f\t", n, tns, sum / (3.0 * w * h));
+-            for (NSUInteger k = 0; k < ng; k++) fprintf(rlf, "%02x", g[k]);
+-            fputc('\n', rlf); fflush(rlf); pthread_mutex_unlock(&rlmu); }];
+-        [cb commit];
++    PJMacRegion region;
++    if (rl && macRegionPixels(rr, src.width, src.height, &region) && (src.pixelFormat == MTLPixelFormatRGBA8Unorm || src.pixelFormat == MTLPixelFormatBGRA8Unorm || src.pixelFormat == MTLPixelFormatRGBA8Unorm_sRGB || src.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB)) {
++        NSUInteger x0 = region.x, y0 = region.y, w = region.width, h = region.height;
++        id<MTLBuffer> rb = [g_dev newBufferWithLength:region.bytes options:MTLResourceStorageModeShared];
++        if (rb) {
++            id<MTLCommandBuffer> cb = q_cb(); id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
++            [b copyFromTexture:src sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(x0, y0, 0) sourceSize:MTLSizeMake(w, h, 1) toBuffer:rb destinationOffset:0 destinationBytesPerRow:w * 4 destinationBytesPerImage:w * h * 4];
++            [b endEncoding];
++            unsigned long long n = g_present_n, tns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++            [cb addCompletedHandler:^(id<MTLCommandBuffer> c) {
++                if (c.status != MTLCommandBufferStatusCompleted || !rb.contents) return;
++                const uint8_t *q = rb.contents; uint64_t sum = 0;
++                uint8_t g[4096]; NSUInteger ng = 0;   // 隔点取样的灰度小图（每行 / 每列取 1/4，最多 4096 点），随均值一起记下，供逐帧图像相关分析 | Subsampled grayscale thumbnail (every 4th row / column, at most 4096 points), recorded along with the mean, for per-frame image correlation analysis
++                for (NSUInteger y = 0; y < h; y += 4) for (NSUInteger x = 0; x < w && ng < sizeof g; x += 4) { const uint8_t *px = q + 4 * (y * w + x); g[ng++] = (uint8_t)((px[0] + px[1] + px[2]) / 3); }
++                for (NSUInteger k = 0; k < w * h; k++) sum += q[4 * k] + q[4 * k + 1] + q[4 * k + 2];
++                static const char hex[] = "0123456789abcdef";
++                char pixels[2 * sizeof g + 1];
++                for (NSUInteger k = 0; k < ng; ++k) {
++                    pixels[2*k] = hex[g[k] >> 4];
++                    pixels[2*k+1] = hex[g[k] & 15];
++                }
++                pixels[2*ng] = 0;
++                pthread_mutex_lock(&rlmu);
++                macWriteRecord(rlf, "%llu\t%llu\t%.4f\t%s\n", n, tns, sum / (3.0 * w * h), pixels);
++                fflush(rlf);
++                pthread_mutex_unlock(&rlmu);
++            }];
++            [cb commit];
++        }
+     }
+     // DM_NVN_SHOT=帧号[,帧号…]:路径（路径里的 %d 换成帧号）
+@@ -7681,13 +7778,16 @@
+ // When turned on, also clear the frames already queued: the system first stops the display-link callback and only afterwards notifies about going to the background, and in that gap the game has already filled the swapchain and is stuck at "before acquiring the next texture, wait for its previous present to be processed"
+ // (hle_nvn.c nvnWindowAcquireTexture -> mtl_present_wait). Without clearing, the game cannot advance a single tick during those 2.5 seconds of waiting for the save, and the save is not written (the same pattern three times in player logs: 3 frames queued, 0 submits)
+-void mtl_present_discard(int on) { if(on){atomic_fetch_add(&g_note_display_epoch,1);if(pjdv_note_snapshot_reset)pjdv_note_snapshot_reset();if(pjdv_note_replay_reset)pjdv_note_replay_reset();pjdv_game_fg_reset();} atomic_store(&g_present_discard, on != 0); if (on) present_drop_for_suspend(); }
++void mtl_present_discard(int on) { if(on){atomic_fetch_add(&g_note_display_epoch,1);if(pjdv_note_snapshot_reset)pjdv_note_snapshot_reset();pjdv_note_replay_reset();pjdv_game_fg_reset();} atomic_store(&g_present_discard, on != 0); if (on) present_drop_for_suspend(); }
+ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
+     if (atomic_load(&g_present_discard)) return 0;   // 票号 0 = 没有待完成的上屏，取交换链贴图处不等 | Ticket number 0 = no pending present; the swapchain texture acquire does not wait
+-    if (t) { xv_check(t->serial, 0, 0, "出图"); if (g_xv_npresent < 128) g_xv_present[g_xv_npresent++] = t->serial; }
++    if (t) { xv_check(t->serial, 0, 0, "出图"); mtl_xv_window_tex(t->serial); }
+     static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, present_start);
+     link_sync();
+     {   // 测试开关 DM_TEST_LINK_STALL=起始秒,时长秒：从第一次出图起算到点暂停显示节拍（模仿前台时节拍不回调），时长到了放开。验兜底用，产品不设 | Test switch DM_TEST_LINK_STALL=start seconds,duration seconds: counting from the first present, pause the display link at that point (imitating the display link not calling back while in the foreground) and release it when the duration is up. For verifying the fallback; not set in the product
+         static double t0, at = -1, dur; static int st; double now = CACurrentMediaTime();
+-        if (at < 0) { at = 0; const char *e = getenv("DM_TEST_LINK_STALL"); if (e && sscanf(e, "%lf,%lf", &at, &dur) == 2 && at > 0 && dur > 0) { t0 = now; st = 1; } else at = 0; }
++        if (at < 0) {
++            at = 0;
++            if (macLinkStall(getenv("DM_TEST_LINK_STALL"), &at, &dur)) { t0 = now; st = 1; }
++        }
+         if (st == 1 && link_on() && now - t0 >= at) { st = 2; mtl_link_pause(1); MLOG("DM_TEST_LINK_STALL：暂停显示节拍 %.1f 秒（帧 %llu）", dur, (unsigned long long)atomic_load(&g_cur_frame)); }
+         else if (st == 2 && now - t0 >= at + dur) { st = 3; mtl_link_pause(0); MLOG("DM_TEST_LINK_STALL：放开显示节拍（帧 %llu）", (unsigned long long)atomic_load(&g_cur_frame)); }
+@@ -7879,4 +7979,6 @@
+     memset(&R,0,sizeof R);state_reset();memset(&g_pass,0,sizeof g_pass);args_dirty_all();
+     g_pjdv_scene_history=(PJDVSceneHistory){0};
++    macFXEnd();
++    macResetTiming();macUseHDLayer=false;
+     g_pp_prog=NULL;g_pp_rt=NULL;g_rtx_n=g_drx_n=0;g_npend=g_pend_over=0;g_npost=0;
+     memset(g_pp_slot,0,sizeof g_pp_slot);defer_reset();zskip_clear();
+@@ -7885,5 +7987,6 @@
+ #endif
+     bloomq_reset();
+-    g_xv_n=g_xv_ntrial=g_xv_ntouch=g_xv_npresent=0;g_nsd=0;g_rt_range_active=g_rt_range_pending=0;
++    pthread_mutex_lock(&macWindowLock);g_xv_npresent=0;pthread_mutex_unlock(&macWindowLock);
++    g_xv_n=g_xv_ntrial=g_xv_ntouch=0;g_nsd=0;g_rt_range_active=g_rt_range_pending=0;
+     atomic_store(&g_sub_thread_set,0);atomic_fetch_add(&g_reg_gen,1);res_commit();
+     MLOG("PJDV session Metal released: serials=%u pools=%d textures=%d samplers=%d deferred=%lu resident=%lu allocated=%llu",

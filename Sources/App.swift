@@ -3,6 +3,9 @@ import MetalKit
 import GameController
 import AVFAudio
 import Darwin
+#if targetEnvironment(macCatalyst)
+import UniformTypeIdentifiers
+#endif
 
 #if targetEnvironment(macCatalyst)
 @objc(PJDVMacUpdates) private protocol MacUpdatesPlugin {
@@ -137,6 +140,12 @@ private enum HostHardware {
 @_silgen_name("pjdv_set_native_fps") private func setNativeFPS(_ value: Int32)
 @_silgen_name("pjdv_native_fps_target") private func nativeFPS() -> Int32
 
+#if targetEnvironment(macCatalyst)
+@_silgen_name("pjdv_mac_configure_scene")
+private func macConfigureScene(_ height: Int32, _ algorithm: Int32)
+@_silgen_name("pjdv_mac_scene_status")
+private func macSceneStatus() -> Int32
+#endif
 @_silgen_name("pjdv_set_upscale_mode")
 private func setUpscaleMode(_ mode: Int32)
 @_silgen_name("pjdv_metalfx_supported")
@@ -344,6 +353,9 @@ final class LabController: UIViewController {
     var songTestTier: InternalSceneResolution.Mode?
     private var songTestConfig: SongBenchmarkConfiguration?
     private var songTestConfigChanged = false
+    #if targetEnvironment(macCatalyst)
+    private var macHDActive = false
+    #endif
     private var songTestCancelled = false
     private var songTestEnhanced = false
     private var songTestAttempt: SongBenchmarkAttempt?
@@ -648,6 +660,14 @@ final class LabController: UIViewController {
             switch event {
             case .status(let message): self.guestStatus = message
             case .started: self.sessionHasStarted = true
+            #if targetEnvironment(macCatalyst)
+            case .macStage(let stage):
+                self.macHDActive = stage == .active
+                if stage == .unavailable || stage == .baseMismatch {
+                    self.guestStatus = SessionText.pick("高清舞台不可用，已回退原版","高畫質舞台無法使用，已回復原版",
+                        "HD stage unavailable. Using the original stage.", "HD ステージを使用できないため通常版で再生します。", "기본 스테이지 사용 중")
+                }
+            #endif
             case .failed(let message):
                 self.guestStatus = message
                 if guestSessionPhase() == 0 { self.closeSession(message: message, saved: false) }
@@ -778,10 +798,14 @@ final class LabController: UIViewController {
 
     private func sampleSongConfiguration() -> SongBenchmarkConfiguration {
         let size = metalView?.drawableSize ?? .zero
-        return SongBenchmarkConfiguration(resolution: sceneMode.rawValue, width: Int(size.width), height: Int(size.height),
+        var configuration = SongBenchmarkConfiguration(resolution: sceneMode.rawValue, width: Int(size.width), height: Int(size.height),
             metalFX: spatialEnabled, hdr: hdrEnabled && supportsHDR, rayTracing: rtStageMode() != 0,
             enhanced: songTestEnhanced, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
             maximumRefresh: chartDisplayHz, pcMaterials: GameRenderProfile.characterStyle == .pc)
+        #if targetEnvironment(macCatalyst)
+        configuration.macStageHD = macHDActive
+        #endif
+        return configuration
     }
 
     private var songTestForeground: Bool {
@@ -876,7 +900,7 @@ final class LabController: UIViewController {
     }
 
     private func updateDrawable(_ canvas: MTKView, display: GameOutputDisplay) {
-        let requested = GameDisplayPolicy.contentSize(fullHD: sceneMode == .fullHD, metalFX: spatialEnabled)
+        let requested = GameDisplayPolicy.contentSize(fullHD: sceneMode.rawValue >= 900, metalFX: spatialEnabled)
         let pixels = display.apply(requested, to: canvas)
         limitedOutput = pixels == requested ? nil : pixels
     }
@@ -1021,10 +1045,19 @@ final class LabController: UIViewController {
         if requestedInterpolation == 2 && !supportsGame120 { selectInterpolation(0); setNativeFPS(60) }
         if nativeFPS() == 120 && !supportsNative120 { setNativeFPS(60) }
         let label: String
-        let target = GameDisplayPolicy.contentSize(fullHD: sceneMode == .fullHD, metalFX: spatialEnabled)
+        let target = GameDisplayPolicy.contentSize(fullHD: sceneMode.rawValue >= 900, metalFX: spatialEnabled)
         let name = "\(Int(target.height))p"
         if spatialEnabled && sceneMode != .fullHD {
-            switch upscaleStatus() {
+            #if targetEnvironment(macCatalyst)
+            let composited = macSceneStatus()
+            let status = composited != 0 ? composited : upscaleStatus()
+            #else
+            let status = upscaleStatus()
+            #endif
+            switch status {
+            case 5: label = "\(name) · MetalFX Spatial · UI 1080p"
+            case 6: label = "\(name) · MetalFX Temporal · UI 1080p"
+            case 7: label = "810p → \(name) · MetalFX Spatial · UI 1080p"
             case 1: label = "\(name) · MetalFX"
             case 3, 4: label = "\(name) · " + L("普通放大")
             default: label = "\(name) · " + L("MetalFX 准备中")
@@ -1178,7 +1211,14 @@ private enum GameRenderProfile {
         let height = SongBenchmarkTiers.forSession(preferred: preferred.rawValue, maximum: ceiling.rawValue, temporary: testTier?.rawValue)
         let mode = InternalSceneResolution.Mode(rawValue: height) ?? preferred
         let internal1080 = mode != .original
+        #if targetEnvironment(macCatalyst)
+        // The guest ADP interpreter uses 1080 to request a full 1280x720 viewport.
+        // The Mac renderer independently chooses the physical backing dimensions.
+        setenv(InternalSceneResolution.environmentKey, String(mode == .balanced ? 1080 : mode.rawValue), 1)
+        macConfigureScene(Int32(mode.rawValue), Int32(UserDefaults.standard.integer(forKey: "macSceneAlgorithm")))
+        #else
         setenv(InternalSceneResolution.environmentKey, String(mode.rawValue), 1)
+        #endif
         setenv("PJDV_GAME_DOCKED", selected.usesHighGameProfile(initialDocked: initialDocked) ? "1" : "0", 1)
         return (mode != .original && selected.improvesSongRendering(family: DeviceGraphicsProfile.policy.family), selected == .high, internal1080, mode)
     }
@@ -1327,13 +1367,43 @@ final class HostLaunchController: UIViewController {
 
     override func viewWillDisappear(_ animated:Bool) {
         super.viewWillDisappear(animated);inboxTimer?.invalidate();inboxTimer=nil
+        #if targetEnvironment(macCatalyst)
+        inboxGeneration &+= 1
+        #endif
     }
+    #if targetEnvironment(macCatalyst)
+    private var inboxScanning = false
+    private var inboxGeneration: UInt64 = 0
+    #endif
     private func checkImportInbox() {
         guard viewIfLoaded?.window != nil,presentedViewController==nil,UIApplication.shared.applicationState == .active else{return}
+        #if targetEnvironment(macCatalyst)
+        // Removable-volume consent and directory enumeration may block indefinitely.
+        guard !inboxScanning, inboxTimer != nil else { return }
+        inboxScanning = true
+        let generation = inboxGeneration
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = Result { try Self.scanInbox() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.inboxScanning = false
+                guard self.inboxTimer != nil, self.inboxGeneration == generation,
+                      self.viewIfLoaded?.window != nil, self.presentedViewController == nil,
+                      UIApplication.shared.applicationState == .active else { return }
+                self.showInbox(result)
+            }
+        }
+        #else
+        showInbox(Result { try Self.scanInbox() })
+        #endif
+    }
+    nonisolated private static func scanInbox() throws -> AppImportInbox.Snapshot {
+        try FileManager.default.createDirectory(at:ResourceLibrary.appDataRoot,withIntermediateDirectories:true)
+        return try AppImportInbox.Snapshot.readAppRoot()
+    }
+    private func showInbox(_ result: Result<AppImportInbox.Snapshot, Error>) {
         do {
-            let root=ResourceLibrary.appDataRoot
-            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
-            let snapshot=try AppImportInbox.Snapshot.readAppRoot()
+            let snapshot = try result.get()
             inboxStatus.isHidden = snapshot.isEmpty && start.isEnabled
             inboxStatus.text=snapshot.isEmpty ? L("将 XCI 和密钥拷入 PJDVM39 根目录，可自动识别导入。") : inbox.isHandled(snapshot) ? L("根目录文件已检测；可在资源管理查看或重试。") : L("已检测到根目录文件，等待复制稳定后自动导入。")
             guard inbox.ready(snapshot) else{return}
@@ -1553,12 +1623,21 @@ final class HostLaunchController: UIViewController {
             switch mode {
             case .original: label = SessionText.originalSceneResolution
             case .hd: label = SessionText.internal720
+            #if targetEnvironment(macCatalyst)
+            case .balanced: label = SessionText.pick("内部 900p 渲染","內部 900p 算繪","Internal 900p Rendering","内部解像度 900p","내부 900p 렌더링")
+            #endif
             case .fullHD: label = SessionText.internal1080
             }
             return UIAction(title: label, identifier: UIAction.Identifier("launcher.internal\(mode.rawValue)p"),
                             attributes: resolution.testOverride == nil ? [] : .disabled,
                             state: selectedMode == mode ? .on : .off) { [weak self] _ in
                 resolution.select(mode)
+                #if targetEnvironment(macCatalyst)
+                if mode == .balanced {
+                    UserDefaults.standard.set(true, forKey: "gameSpatialUpscaling")
+                    self?.updateExperimentMenu()
+                }
+                #endif
                 self?.updateQualityMenu()
             }
         }
@@ -1575,6 +1654,9 @@ final class HostLaunchController: UIViewController {
             }
             sections.append(UIMenu(title: L("人物材质"), options: .displayInline, children: styles))
         }
+        #if targetEnvironment(macCatalyst)
+        sections.insert(macPCMenu(limit: limit), at: 0)
+        #endif
         quality.menu = UIMenu(children: sections)
     }
     private func benchmarkAction(_ title: String, id: String, style: UIAlertAction.Style = .default,
@@ -1619,7 +1701,11 @@ final class HostLaunchController: UIViewController {
     @objc private func showSongTest() {
         let previous = SongBenchmarkAttempt.load()
         let lastRated = SongBenchmarkAttempt.lastRated()
+        #if targetEnvironment(macCatalyst)
+        let highest = GameRenderProfile.internalResolution.effective(upTo: GameRenderProfile.maximum(for: view))
+        #else
         let highest = GameRenderProfile.maximum(for: view)
+        #endif
         let mode = highest == .original ? L("原分辨率") : "\(highest.rawValue)p"
         var detail = LF("自动以 %@ 和原生 60 FPS 演奏《ゴーストルール》的最高可用难度。请保持前台。此次使用临时存档，画质设置在退出后恢复。", mode)
         if !AutoPlaySession.supported { detail += "\n" + benchFailureText(1) }
@@ -1671,6 +1757,127 @@ final class HostLaunchController: UIViewController {
 @_silgen_name("pjdv_exit_last_error") private func guestExitError() -> Int32
 
 // Follow the game language; do not use the Mac's language for a Chinese game.
+#if targetEnvironment(macCatalyst)
+extension HostLaunchController: UIDocumentPickerDelegate {
+    private func macPCMenu(limit: InternalSceneResolution.Mode) -> UIMenu {
+        let selection = MacStageHD.Selection()
+        let tier = limit == .original ? L("原分辨率") : "\(limit.rawValue)p"
+        let apply = UIAction(title: "Future Tone · " + tier,
+                             image: UIImage(systemName: "sparkles"),
+                             identifier: UIAction.Identifier("launcher.mac.futureTone")) { [weak self] _ in
+            guard let self else { return }
+            CharacterMaterialStyle.pc.select()
+            GameRenderProfile.select(.high)
+            if GameRenderProfile.internalResolution.testOverride == nil {
+                GameRenderProfile.internalResolution.select(limit)
+            }
+            UserDefaults.standard.set(selection.configured, forKey: MacStageHD.preference)
+            self.updateQualityMenu()
+        }
+        let stage = UIAction(title: SessionText.pick("高清舞台 · ゴーストルール", "高畫質舞台 · ゴーストルール",
+            "HD stage · Ghost Rule", "HD ステージ · ゴーストルール", "HD 스테이지 · 고스트 룰"),
+            identifier: UIAction.Identifier("launcher.mac.stageHD"),
+            state: selection.enabled ? .on : .off) { [weak self] _ in
+            if !selection.enabled && !selection.configured { self?.chooseMacStage(); return }
+            UserDefaults.standard.set(!selection.enabled, forKey: MacStageHD.preference)
+            self?.updateQualityMenu()
+        }
+        let choose = UIAction(title: SessionText.pick("选取 Steam 舞台文件…","選取 Steam 舞台檔案…",
+            "Choose Steam stage file…","Steam ステージファイルを選択…","Steam 스테이지 파일 선택…"),
+            image: UIImage(systemName: "folder"), identifier: UIAction.Identifier("launcher.mac.chooseStage")) {
+            [weak self] _ in self?.chooseMacStage()
+        }
+        var actions: [UIMenuElement] = [apply]
+        if limit >= .balanced {
+            let balanced = UIAction(title: "Future Tone · 900p → 1080p MetalFX",
+                image: UIImage(systemName: "speedometer"),
+                identifier: UIAction.Identifier("launcher.mac.balanced")) { [weak self] _ in
+                guard let self else { return }
+                CharacterMaterialStyle.pc.select()
+                GameRenderProfile.select(.high)
+                GameRenderProfile.internalResolution.select(.balanced)
+                UserDefaults.standard.set(selection.configured, forKey: MacStageHD.preference)
+                UserDefaults.standard.set(true, forKey: "gameSpatialUpscaling")
+                self.updateExperimentMenu()
+                self.updateQualityMenu()
+            }
+            actions.append(balanced)
+            let algorithm = UserDefaults.standard.integer(forKey: "macSceneAlgorithm")
+            let menuTitle = SessionText.pick("900p 超分策略","900p 超分策略","900p upscaling","900p 超解像","900p 업스케일링")
+            var methods = ["MetalFX Spatial",
+                SessionText.pick("Temporal · 估算运动（实验）","Temporal · 估算運動（實驗）","Temporal · Estimated motion (experimental)","Temporal · 動き推定（実験）","Temporal · 모션 추정 (실험)"),
+                SessionText.pick("动态 810–900p（实验）","動態 810–900p（實驗）","Adaptive 810–900p (experimental)","動的 810–900p（実験）","동적 810–900p (실험)")]
+            if #unavailable(macCatalyst 17.4) { methods[1] += " · macOS 14.4+" }
+            let options = methods.enumerated().map { index, title in
+                var enabled = true
+                if #unavailable(macCatalyst 17.4) { enabled = index != 1 }
+                return UIAction(title: title, identifier: .init("launcher.mac.fx.\(index)"),
+                    attributes: enabled ? [] : .disabled, state: algorithm == index ? .on : .off) { [weak self] _ in
+                    UserDefaults.standard.set(index, forKey: "macSceneAlgorithm")
+                    UserDefaults.standard.set(true, forKey: "gameSpatialUpscaling")
+                    GameRenderProfile.internalResolution.select(.balanced)
+                    self?.updateExperimentMenu()
+                    self?.updateQualityMenu()
+                }
+            }
+            actions.append(UIMenu(title: menuTitle, children: options))
+        }
+        actions += [stage, choose]
+        if selection.bookmarkData != nil {
+            actions.append(UIAction(title: SessionText.pick("忘记已选文件","忘記已選檔案","Forget selected file",
+                "選択を解除","선택한 파일 지우기")) { [weak self] _ in
+                MacStageHD.select(bookmarkData: nil)
+                UserDefaults.standard.set(false, forKey: MacStageHD.preference)
+                self?.updateQualityMenu()
+            })
+        }
+        return UIMenu(title: SessionText.pick("PC 画质（实验）","PC 畫質（實驗）","PC graphics (experimental)",
+            "PC 画質（実験）","PC 그래픽 (실험)"), image: UIImage(systemName: "desktopcomputer"), children: actions)
+    }
+
+    private func chooseMacStage() {
+        let detail = SessionText.pick("选择 Steam 版已解包的 stgpv266.farc。仅影响《ゴーストルール》，舞台 MOD 优先。",
+            "選擇 Steam 版已解包的 stgpv266.farc。僅影響《ゴーストルール》，舞台 MOD 優先。",
+            "Select the extracted Steam file stgpv266.farc. Only Ghost Rule is affected. Stage mods take priority.",
+            "Steam 版の展開済み stgpv266.farc を選択してください。対象はゴーストルールのみです。ステージ MOD を優先します。",
+            "Steam에서 추출한 stgpv266.farc를 선택하세요. 고스트 룰에만 적용되며 스테이지 모드가 우선합니다.")
+        let alert = UIAlertController(title: "Ghost Rule HD", message: detail, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: SessionText.pick("选择文件","選擇檔案","Choose File","ファイルを選択","파일 선택"),
+            style: .default) { [weak self] _ in
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: false)
+            picker.delegate = self
+            self?.present(picker, animated: true)
+        })
+        present(alert, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        resourceStatus.text = SessionText.pick("正在验证高清贴图…","正在驗證高畫質貼圖…","Checking HD textures…",
+            "HD テクスチャを検証中…","HD 텍스처 확인 중…")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let data = try? MacStageHD.validatedBookmark(url)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard let data else {
+                    self.resourceStatus.text = SessionText.pick("文件不匹配或不可读。请选取 Steam 版 stgpv266.farc。",
+                        "檔案不符或無法讀取。請選擇 Steam 版 stgpv266.farc。",
+                        "File unavailable or incompatible. Select Steam’s stgpv266.farc.",
+                        "ファイルを使用できません。Steam 版の stgpv266.farc を選択してください。",
+                        "파일을 사용할 수 없습니다. Steam 버전의 stgpv266.farc를 선택하세요.")
+                    return
+                }
+                MacStageHD.select(bookmarkData: data)
+                self.updateQualityMenu()
+                self.resourceStatus.text = SessionText.pick("高清舞台已就绪 · ゴーストルール","高畫質舞台已就緒 · ゴーストルール",
+                    "Ghost Rule HD stage ready","ゴーストルール HD ステージ準備完了","고스트 룰 HD 스테이지 준비 완료")
+            }
+        }
+    }
+}
+#endif
+
 private enum SessionText {
     static var language: String { AppLanguage.current }
     static func pick(_ cn: String, _ tw: String, _ en: String, _ jp: String, _ kr: String) -> String {

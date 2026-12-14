@@ -67,6 +67,9 @@ private func readGuestState(_ out: UnsafeMutablePointer<CChar>, _ capacity: UInt
 enum GuestRuntime {
     enum LaunchEvent {
         case status(String)
+        #if targetEnvironment(macCatalyst)
+        case macStage(MacStageHD.State)
+        #endif
         case started
         case failed(String)
     }
@@ -74,6 +77,9 @@ enum GuestRuntime {
     private static let initialOverlay = ProcessInfo.processInfo.environment["DM_ROMFS_OVERLAY"]
     private static var modMenuRoot: URL?
     private static var songRenderRoot: URL?
+    #if targetEnvironment(macCatalyst)
+    private static var macStageRoot: URL?
+    #endif
     private static var characterMaterialRoot: URL?
     private static var gameTextFontRoot: URL?
     static func releaseResourceAccess() {
@@ -86,6 +92,10 @@ enum GuestRuntime {
         gameTextFontRoot = nil
         if let root = characterMaterialRoot { try? FileManager.default.removeItem(at: root) }
         characterMaterialRoot = nil
+        #if targetEnvironment(macCatalyst)
+        if let root = macStageRoot { try? FileManager.default.removeItem(at: root) }
+        macStageRoot = nil
+        #endif
     }
     static func currentStatus() -> String {
         var value = [CChar](repeating: 0, count: 256)
@@ -98,6 +108,9 @@ enum GuestRuntime {
         let autoplay = songTest || AutoPlaySession.enabled
         let useGoogleSans = GameTextFontSelection.usesGoogleSans
         let launchOverlay = initialOverlay
+        #if targetEnvironment(macCatalyst)
+        let macStage = MacStageHD.Selection()
+        #endif
         DispatchQueue.global(qos: .userInitiated).async {
             let selectedMods = Result { try RuntimeModCatalog.current.selectedMods() }
             var error = [CChar](repeating: 0, count: 256)
@@ -176,6 +189,14 @@ enum GuestRuntime {
                     DispatchQueue.main.async { completion(.failed(message)) }
                     return
                 }
+                #if targetEnvironment(macCatalyst)
+                let (stageState, stageRoot) = MacStageHD.prepare(macStage, rom: layout.rom, layers: &layers, temp: temp)
+                macStageRoot = stageRoot
+                if stageState != .disabled {
+                    NSLog("PJDV Mac PV266 HD: %@", stageState.rawValue)
+                    DispatchQueue.main.async { completion(.macStage(stageState)) }
+                }
+                #endif
                 let overlay = layers.joined(separator: ":")
                 if layers.isEmpty { unsetenv("DM_ROMFS_OVERLAY") }
                 else { setenv("DM_ROMFS_OVERLAY", overlay, 1) }

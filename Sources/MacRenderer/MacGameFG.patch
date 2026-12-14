@@ -1,0 +1,9 @@
+--- pjdv_game_fg.inc
++++ pjdv_game_fg.inc
+@@ -137,5 +137,5 @@
+         static unsigned long long previous;char path[1600];const char *root=getenv("DM_TEMP");
+         if(root){snprintf(path,sizeof path,"%s/fg-capture.request",root);FILE *file=fopen(path,"r");unsigned long long token=0;
+-            if(file){if(fscanf(file,"%llu",&token)==1 && token && token!=previous){previous=token;atomic_store(&g_fg_capture,1);}fclose(file);}}
++            if(file){if(macReadToken(file,&token) && token!=previous){previous=token;atomic_store(&g_fg_capture,1);}fclose(file);}}
+     }
+     const char *root=getenv("DM_TEMP");if(!root)return;

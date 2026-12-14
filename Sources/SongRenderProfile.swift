@@ -69,7 +69,11 @@ enum GameRenderQuality: CaseIterable {
 
 struct InternalSceneResolution {
     enum Mode: Int, CaseIterable, Comparable {
-        case original = 0, hd = 720, fullHD = 1080
+        case original = 0, hd = 720
+        #if targetEnvironment(macCatalyst) || os(macOS)
+        case balanced = 900
+        #endif
+        case fullHD = 1080
         static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
     }
 

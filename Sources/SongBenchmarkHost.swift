@@ -23,7 +23,7 @@ func benchFailureText(_ code: Int32) -> String {
 extension SongBenchmarkResult {
     var tierAdvice: String {
         if rating == .stable { return L("本次配置可以保持，建议保留") }
-        if resolution == 1080 { return L("建议降到 720p 复测") }
+        if resolution >= 900 { return L("建议降到 720p 复测") }
         if resolution == 720 { return L("建议使用原分辨率复测") }
         return L("建议使用标准画质复测")
     }
@@ -42,6 +42,9 @@ extension SongBenchmarkAttempt {
             let internalSize = c.resolution == 0 ? L("原分辨率") : "\(c.resolution)p"
             lines.append(LF("内部 %@ · 输出 %d×%d · 原生 60 FPS", internalSize, c.width, c.height))
             var features = [c.enhanced ? L("增强舞台") : L("标准舞台"), c.pcMaterials ? L("PC 人物材质") : L("原版人物材质"), c.hdr ? "HDR" : "SDR"]
+            #if targetEnvironment(macCatalyst)
+            if c.macStageHD == true { features.append("PV266 HD") }
+            #endif
             if c.metalFX { features.append("MetalFX") }
             if c.rayTracing { features.append("RT") }
             if c.lowPower { features.append(L("低电量模式")) }

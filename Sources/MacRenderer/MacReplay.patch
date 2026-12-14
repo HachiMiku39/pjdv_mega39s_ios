@@ -1,0 +1,36 @@
+--- chart120/replay_geometry.inc
++++ chart120/replay_geometry.inc
+@@ -1,6 +1,6 @@
+ // Local experimental Metal 3 renderer. Replays only measured full-screen composition programs.
+-#import "replay_geometry.h"
+-#include "chart_config.h"
+-#include "pjdv_note_snapshot.h"
++#import "chart120/replay_geometry.h"
++#include "chart120/chart_config.h"
++#include "chart120/pjdv_note_snapshot.h"
+ extern int pjdv_note_snapshot_copy_for_frame(uint64_t,PJDVNoteSnapshot *) __attribute__((weak_import));
+ bool pjdv_ring_half(const PJDVNoteQuad *, double, float [4][2]);
+@@ -124,5 +124,5 @@
+         }
+         FILE *f=fopen(file.fileSystemRepresentation,"a");
+-        if(f){fprintf(f,"{\"frame\":%llu,\"surface\":%llu,\"width\":%zu,\"height\":%zu,\"draws\":%u,\"movedQuads\":%u,\"differentPixels\":%zu,\"maxChannelError\":%d}\n",
++        if(f){macWriteRecord(f,"{\"frame\":%llu,\"surface\":%llu,\"width\":%zu,\"height\":%zu,\"draws\":%u,\"movedQuads\":%u,\"differentPixels\":%zu,\"maxChannelError\":%d}\n",
+                      (unsigned long long)frame,(unsigned long long)serial,(size_t)w,(size_t)h,draws,moved,(size_t)changed,maxDelta);fclose(f);}
+     }];
+@@ -156,5 +156,5 @@
+         const MTLCounterResultTimestamp *v=data.bytes;uint64_t start=v[0].timestamp,end=v[3].timestamp;
+         if(!start || start==MTLCounterErrorValue || end==MTLCounterErrorValue || end<start)return;
+-        FILE *fp=fopen(timing.fileSystemRepresentation,"a");if(fp){fprintf(fp,"%llu,%u,%u,%llu,%llu\n",(unsigned long long)frame,draws,moved,(unsigned long long)start,(unsigned long long)end);fclose(fp);}
++        FILE *fp=fopen(timing.fileSystemRepresentation,"a");if(fp){macWriteRecord(fp,"%llu,%u,%u,%llu,%llu\n",(unsigned long long)frame,draws,moved,(unsigned long long)start,(unsigned long long)end);fclose(fp);}
+     }];
+ }
+@@ -216,6 +216,7 @@
+ @implementation PJReplayEncoder
+ - (id)forwardingTargetForSelector:(SEL)s {
+-    static unsigned diagnosticCount; if(!invalid && activeNotes && diagnosticCount<12 && pjQAIdentity()){
+-        diagnosticCount++;fprintf(stderr,"PJDV UI replay skipped selector %s at frame %llu draw %u\n",NSStringFromSelector(s).UTF8String,(unsigned long long)frame,draws);
++    static _Atomic unsigned diagnosticCount;
++    if(!invalid && activeNotes && atomic_load(&diagnosticCount)<12 && pjQAIdentity() && atomic_fetch_add(&diagnosticCount,1)<12){
++        macWriteRecord(stderr,"PJDV UI replay skipped selector %s at frame %llu draw %u\n",NSStringFromSelector(s).UTF8String,(unsigned long long)frame,draws);
+     }
+     invalid=YES;return real;

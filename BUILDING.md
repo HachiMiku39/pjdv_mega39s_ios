@@ -1,8 +1,8 @@
-# 源码与构建 · 2026-12-08
+# 源码与构建 · 2026-12-15
 
-本仓库提供 PJDV M39 0.3.0b2 的 Swift／UIKit 宿主、Mac 辅助组件、NVN → Metal／Horizon 兼容层、构建工具和测试。完整链接需要自行准备下列本地构建输入。
+本仓库提供 PJDV M39 0.3.0b5 的 Swift／UIKit 宿主、Mac 辅助组件、NVN → Metal／Horizon 兼容层、构建工具和测试。完整链接需要自行准备下列本地构建输入。
 
-The repository contains the Swift/UIKit host, Mac helpers, NVN-to-Metal and Horizon runtime, build tools and tests for PJDV M39 0.3.0b2. The full app requires the local build inputs described below.
+The repository contains the Swift/UIKit host, Mac helpers, NVN-to-Metal and Horizon runtime, build tools and tests for PJDV M39 0.3.0b5. The full app requires the local build inputs described below.
 
 ## Preparing a GitHub release / 制作发行包
 
@@ -186,3 +186,18 @@ Build21 adds the three native song/video sources above and pinned BSD-licensed l
 `bash Scripts/test-input-contract.sh` 检查实际 Npad／原生触屏 C 实现（ASan／UBSan）、Swift 输入顺序，以及 M39 与共用运行模式语义。`bash Scripts/test-resource-import.sh` 生成八个小型合成 XCI，验证无 DLC 本体、包内 DLC／更新、完成标记缺失、续导和根目录检测；不使用商业资源或生产密钥。默认输出在外置开发盘，也可设置 `PJDV_TEST_BUILD_ROOT` 为外置目录。输入测试可用 `PJDV_RUNTIME_SOURCE` 指定公开的 `Runtime/dm`。
 
 The two runners above exercise actual C input services and bounded synthetic XCI imports. They require no commercial payloads or real production keys. Keep build outputs on external storage via PJDV_TEST_BUILD_ROOT; PJDV_RUNTIME_SOURCE can select Runtime/dm. Native gameplay evidence and physical-device/graphics-equivalence limits are recorded in Reports/TOUCH-PLAY-20261108.md and Reports/IMPORT-COMPLETION-20261108.md.
+
+
+## Mac MetalFX · 0.3.0b5
+
+Mac Catalyst 构建会从 `Runtime/dm/gfx/nvn` 生成三个渲染片段，在应用包内准备预热表并调整已知版本的两份皮肤着色器。iPhone 和 iPad 沿用原始渲染路径。可选的高清舞台文件由用户在启动页选择。
+
+The Mac Catalyst build generates three renderer fragments from `Runtime/dm/gfx/nvn`. It stages pipeline warm-up lists and patches two fingerprinted skin shaders in the Mac bundle. The iOS renderer uses its existing path. Players select their own optional HD stage file.
+
+在支持 MetalFX 的 Mac 上可用以下命令运行渲染、并发与存档隔离检查。最后两条命令使用已构建的 Mac 应用。Run the renderer, concurrency and save-isolation tests on a MetalFX-capable Mac. For the final two commands set `MAC_APP` to your built Mac application.
+
+```sh
+sh Tests/run-mac-metalfx.sh
+xcrun swiftc Tests/MacSkinLighting/main.swift -o .build/Tests/SkinLighting
+MTL_DEBUG_LAYER=1 .build/Tests/SkinLighting "$MAC_APP/Contents/Resources/RendererAssets/MetalCache/b-pjdv-842acf8d7583"
+```

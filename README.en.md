@@ -14,6 +14,26 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 
 **Selected an XCI in LiveContainer, but PJDV can’t read it?** A player resolved this by installing PJDV directly on their device. First back up any saves you want to keep from LiveContainer. Download the original IPA from this project’s GitHub Releases, then sign and install it directly on your iPhone or iPad, for example with AltStore Classic. Open the newly installed **PJDV M39** from the Home Screen, go to **Game resources**, and select `prod.keys` and the same XCI again.
 
+## 0.3.0b5 · Mac graphics and character lighting
+
+In the Mac launcher, open **Quality → PC graphics (experimental)** and select **Future Tone · 900p → 1080p MetalFX**. On supported displays and hardware, choose a mode under **900p upscaling**. The selection takes effect the next time you start the game.
+
+- **MetalFX Spatial** upscales the 3D scene before notes and menus are drawn. Try this mode first if fast motion leaves trails.
+- **Temporal (experimental)** uses same-frame depth and estimated motion on supported Macs running macOS 14.4 or later. It falls back to spatial upscaling when usable depth is unavailable.
+- **Adaptive 810–900p (experimental)** adjusts scene resolution under sustained GPU load while keeping the UI target at 1080p. This build also reduces repeated depth buffer allocations and warms up more rendering pipelines.
+- Updated Future Tone skin lighting reduces gray shadows under blue lights and excessive redness in warm light. An optional, verified Steam stage file (`stgpv266.farc`) can be selected for Ghost Rule. The file is separate from the app and is optional for the character lighting changes.
+
+**Test coverage**　An M3 Max ran Ghost Rule on EXTREME in the foreground with AutoPlay, 900p Temporal → 1080p, the HD stage, SDR and a native 60 FPS target. Over 201.40 seconds, presented frames averaged 59.92 FPS. P95 and P99 were both 16.67 ms, with a maximum interval of 25.00 ms. This run preceded the last skin adjustment. After that change we checked the PVs for 39 Music!, Love Is War and Ghost Rule. A brief flash in Ghost Rule still clips highlights in the final composite.
+
+**Updating**　Mac build 4 can download a signed delta through the launcher. Other versions can use the full DMG. The accompanying unsigned IPA keeps the previous mobile rendering assets. The new graphics options are Mac-only. Existing iOS users can skip this update if they only want these options.
+
+### Mobile priorities
+
+- **iOS / iPadOS**　Check note clarity and rapid touch input with 720p scenes upscaled to 1080p. Compare long frames, memory use and thermals on M1 and M4, then check skin lighting on original and modded characters under cool and warm stage lights.
+- **[Android](https://github.com/HachiMiku39/pjdv_mega39s_android)**　Improve Vulkan pipeline warm-up and cache handling after driver updates. Compare 720p and 1080p in the same song, difficulty and gameplay mode on Adreno, Mali and both foldable displays. Track internal resolution, presented FPS and P95 / P99 frame times separately.
+
+These mobile items are plans for future builds.
+
 ## 0.3.0b4 · Import an XCI and keys from one folder
 
 On iPhone or iPad, open **Game resources → Import XCI and keys from one folder**, go into the folder containing your files, then tap **Open** in the top right. On first import, a folder with one XCI and one key file starts importing immediately. An existing saved key file takes priority. When the folder contains multiple XCIs, PJDV asks you to pick one.

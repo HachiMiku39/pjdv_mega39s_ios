@@ -14,6 +14,12 @@ for render_file in "$render_source/MetalCache/$render_chain/"*.metallib "$render
     cp "$render_file" "$render_dest/MetalCache/$render_chain/"
 done
 
+# Patch the bundled Catalyst copy only. The shared cache stays untouched.
+if [ "${EFFECTIVE_PLATFORM_NAME:-}" = "-maccatalyst" ]; then
+    /usr/bin/python3 -B "$SRCROOT/Scripts/mac-warm-manifest.py" "$SRCROOT/Sources/MacRenderer" "$render_dest/Shaders"
+    /usr/bin/python3 -B "$SRCROOT/Scripts/mac-skin-light.py" "$render_dest/MetalCache/$render_chain"
+fi
+
 for locale_source in "$SRCROOT/Assets/Localizations/"*.lproj; do
     locale_name=$(basename "$locale_source")
     mkdir -p "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$locale_name"

@@ -6,6 +6,9 @@ struct SongBenchmarkConfiguration: Codable, Equatable {
     let metalFX, hdr, rayTracing, enhanced, lowPower: Bool
     let maximumRefresh: Int
     let pcMaterials: Bool
+    #if targetEnvironment(macCatalyst)
+    var macStageHD: Bool? = nil
+    #endif
 }
 
 struct SongBenchmarkResult: Codable {
@@ -26,7 +29,7 @@ struct SongBenchmarkResult: Codable {
                          uninterrupted: Bool, configurationChanged: Bool = false,
                          simulator: Bool = false, maximumRefresh: Int = 60, sampleStart: Double? = nil) -> SongBenchmarkResult? {
         guard duration.isFinite, duration > 0, duration <= 900,
-              [0, 720, 1080].contains(resolution), (0...4).contains(difficulty),
+              [0, 720, 900, 1080].contains(resolution), (0...4).contains(difficulty),
               (2...72_000).contains(timestamps.count), let firstStamp = timestamps.first, let lastStamp = timestamps.last,
               timestamps.allSatisfy(\.isFinite), lastStamp > firstStamp, lastStamp-firstStamp <= 900 else { return nil }
         let start = sampleStart ?? firstStamp
@@ -129,8 +132,8 @@ struct SongBenchmarkAttempt: Codable {
 
 enum SongBenchmarkTiers {
     static func lower(measured: Int, maximum: Int) -> Int? {
-        guard [720, 1080].contains(measured), [0, 720, 1080].contains(maximum) else { return nil }
-        return min(measured == 1080 ? 720 : 0, maximum)
+        guard [720, 900, 1080].contains(measured), [0, 720, 900, 1080].contains(maximum) else { return nil }
+        return min(measured >= 900 ? 720 : 0, maximum)
     }
     static func forSession(preferred: Int, maximum: Int, temporary: Int?) -> Int {
         min(temporary ?? preferred, maximum)

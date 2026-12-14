@@ -85,6 +85,11 @@ precondition(highMac.maximum(panel:CGSize(width:2420,height:1668)) == .fullHD)
 precondition(highMac.maximum(panel:CGSize(width:1600,height:900)) == .hd)
 precondition(ipad.maximum(panel:CGSize(width:1279,height:720)) == .original)
 precondition(InternalSceneResolution(defaults:defaults,gpuFamily:6).maximum(panel:fullPanel) == .original)
+#if os(macOS) || targetEnvironment(macCatalyst)
+highMac.select(.balanced)
+precondition(resolved(highMac) == .balanced && resolved(ipad) == .hd)
+defaults.removeObject(forKey: "experimentalInternalHeight")
+#endif
 for oldHeight in [1080,1440,2160] {
     defaults.set(oldHeight, forKey: "experimentalInternalHeight")
     precondition(resolved(ipad) == .hd && resolved() == .hd)
