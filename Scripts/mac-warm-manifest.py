@@ -1,4 +1,4 @@
-"""Validate Mac PSO seeds before packaging. Keep the writable cache limited to 32."""
+"""Validate shared PSO descriptors before packaging. Keep the writable cache limited to 32."""
 from pathlib import Path
 import hashlib
 import os
@@ -6,7 +6,7 @@ import re
 import sys
 import tempfile
 
-def generate(source: Path, output: Path):
+def generate(source: Path, output: Path, mobile=False):
     seen = set()
     assets = {}
     for name in ("MacPipelineWarm.tsv", "MacSongWarm.tsv"):
@@ -21,7 +21,11 @@ def generate(source: Path, output: Path):
                 raise ValueError(f"Invalid or duplicated pipeline in {name} line {number}")
             seen.add(digest)
             extra.append(b"R\t" + key)
-        if name == "MacPipelineWarm.tsv":
+        if mobile:
+            # Only signed, independently verifiable sets. Do not turn on
+            # the legacy unbounded user manifest reader on mobile.
+            assets[name.replace("Mac", "Mobile", 1)] = rows
+        elif name == "MacPipelineWarm.tsv":
             assets[name] = rows
         else:
             assets["pso_manifest.tsv"] = extra
@@ -32,4 +36,4 @@ def generate(source: Path, output: Path):
             os.replace(f, output / name)
 
 if __name__ == "__main__":
-    generate(Path(sys.argv[1]), Path(sys.argv[2]))
+    generate(Path(sys.argv[1]), Path(sys.argv[2]), "--mobile" in sys.argv[3:])

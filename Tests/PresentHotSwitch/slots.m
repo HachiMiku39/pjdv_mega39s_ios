@@ -75,7 +75,10 @@ static id<MTLBuffer> g_pjdv_hdr_stats[3];
 #define pjdv_fx_capture_encode(...) nil
 static void pjdv_hdr_complete(id hdr, id stats, uint64_t frame, BOOL success) { hdr_success = success; }
 static void pjdv_fx_capture_complete(id capture, BOOL success) { captures++; capture_success = success; }
-static int submit(uint64_t ticket) {
+static int disabled;
+static void pjdv_set_note_ui_active(int active) { if (!active) disabled++; }
+static int submit_surface(uint64_t ticket, bool secondary) {
+    id<MTLTexture> src = (id<MTLTexture>)g_q;
     uint64_t frame = ticket;
     int alloc_i = (int)(ticket % 3);
     Probe *dr = g_q;
@@ -84,6 +87,7 @@ static int submit(uint64_t ticket) {
     return 1;
 }
 
+static int submit(uint64_t ticket) { return submit_surface(ticket, false); }
 static _Atomic bool reacquired;
 static void *reuse(void *unused) {
     present_acquire_slot(1); // ticket 4 wants the same slot as ticket 1
@@ -142,5 +146,12 @@ int main(void) { @autoreleasepool {
     require(submit(10) && g_pq_inflight == 1 && last_callback, "same slot reusable after failed encoding");
     last_callback([Probe new]);
     require(g_pq_done == 10 && !g_pq_inflight && !g_present_slot_busy[1], "final completion");
+    g_present_slot_busy[0] = g_present_slot_busy[1] = g_present_slot_busy[2] = 1;
+    require(!submit_surface(0, true) && !g_pq_inflight, "secondary must skip a saturated queue");
+    g_present_slot_busy[1] = 0;
+    require(submit_surface(0, true) && g_present_slot_busy[1], "secondary reserves the one free slot");
+    last_callback(error);
+    require(disabled == 1 && g_pq_done == 10 && !g_pq_inflight && !g_present_slot_busy[1] &&
+            g_present_slot_busy[0] && g_present_slot_busy[2], "secondary error clobbered primary state");
     printf("PASS Metal %d slot reuse, delayed/error feedback, other slot progress and encode failure\n", DM_NVN_M3 ? 3 : 4);
 } return 0; }

@@ -14,9 +14,12 @@ for render_file in "$render_source/MetalCache/$render_chain/"*.metallib "$render
     cp "$render_file" "$render_dest/MetalCache/$render_chain/"
 done
 
-# Patch the bundled Catalyst copy only. The shared cache stays untouched.
+# Patch only the staged app. The shared cache stays untouched.
 if [ "${EFFECTIVE_PLATFORM_NAME:-}" = "-maccatalyst" ]; then
     /usr/bin/python3 -B "$SRCROOT/Scripts/mac-warm-manifest.py" "$SRCROOT/Sources/MacRenderer" "$render_dest/Shaders"
+    /usr/bin/python3 -B "$SRCROOT/Scripts/mac-skin-light.py" "$render_dest/MetalCache/$render_chain"
+elif [ "${EFFECTIVE_PLATFORM_NAME:-}" = "-iphoneos" ]; then
+    /usr/bin/python3 -B "$SRCROOT/Scripts/mac-warm-manifest.py" "$SRCROOT/Sources/MacRenderer" "$render_dest/Shaders" --mobile
     /usr/bin/python3 -B "$SRCROOT/Scripts/mac-skin-light.py" "$render_dest/MetalCache/$render_chain"
 fi
 

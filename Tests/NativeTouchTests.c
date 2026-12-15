@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "front.h"
+#include "pjdv_benchmark.h"
+// These taps are sent while the player owns input, outside a benchmark.
+int pjdv_bench_owns_session(void) { return 0; }
 extern int touch_fill_capacity(void *,unsigned,uint64_t);
 static uint32_t u32(const uint8_t *p) { uint32_t n; memcpy(&n,p,4); return n; }
 int main(void) {

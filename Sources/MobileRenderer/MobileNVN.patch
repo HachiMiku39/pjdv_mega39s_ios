@@ -1,0 +1,593 @@
+--- nvn_mtl.m
++++ nvn_mtl.m
+@@ -137,19 +137,22 @@
+ static pthread_cond_t g_link_cv = PTHREAD_COND_INITIALIZER;
+ static pthread_mutex_t g_link_mu = PTHREAD_MUTEX_INITIALIZER;
+-static uint64_t g_link_tick_ns, g_link_tick_n;
+-static uint64_t g_link_dropped;
++static _Atomic uint64_t g_link_tick_ns;
++static uint64_t g_link_tick_n;
++static _Atomic uint64_t g_link_dropped;
++static int mobileLinkEncoding; // Protected by g_pq_mu from dequeue until handoff.
+ static int g_pq_inflight;   // 持 g_pq_mu：已提交给 GPU、完成回调还没来的上屏数 | Under g_pq_mu: number of presents committed to the GPU whose completion callback has not arrived yet
+ _Atomic int g_dm_present_link;   // 出图节拍模式（DM_PRESENT_LINK 的运行时值，同进程交替测量时直接改它）：0 = 自己取 drawable；1 = 显示节拍 60 Hz；2 = 120 Hz 节拍、游戏隔拍出一帧 | Present pacing mode (runtime value of DM_PRESENT_LINK, modified directly during same-process alternating measurement): 0 = acquire the drawable itself; 1 = display link at 60 Hz; 2 = display link at 120 Hz, the game presents a frame every other display-link tick
+ static int g_present_latency = 1;
+-static uint64_t g_pq_done;
++static _Atomic uint64_t g_pq_done;
+ static uint64_t g_pq_read;
+ static id g_res; // Optional MTLResidencySet on iOS 18+; nil on iOS 17.
+ static int g_res_dirty;
+ static id<MTLSharedEvent> g_ev;
+-static uint64_t g_fence;                        // 已提交的最大栅栏值（提交线程独占递增） | Highest committed fence value (incremented exclusively by the submit thread)
++static _Atomic uint64_t g_fence;                        // 已提交的最大栅栏值（提交线程独占递增） | Highest committed fence value (incremented exclusively by the submit thread)
+ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+ static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
+-static uint64_t g_done;                         // 已完成的最大栅栏值（完成回调写） | Highest completed fence value (written by the completion callback)
++static _Atomic uint64_t g_done;                         // 已完成的最大栅栏值（完成回调写） | Highest completed fence value (written by the completion callback)
+ static _Atomic int g_last_commit_error;
++static _Atomic int mobileEncoding, mobileUploading; // Watchdog snapshots only.
+ static _Atomic int g_up_pending;
+ 
+@@ -190,5 +193,5 @@
+ // Test switch DM_RES_CENSUS=1 (not normally on): records every object that has entered the residency set (weak references); on the tick of the memory readout line it reports the count and size of those "still in the residency set" and those "removed from the residency set but not yet destroyed".
+ // The latter = GPU memory we no longer use but someone still holds a reference to (for example an autorelease pool on a guest thread that is never drained)
+-static NSHashTable *g_res_ever; static int g_res_census = -1;
++static NSHashTable *g_res_ever; static _Atomic int g_res_census = -1;
+ static void res_add(id<MTLResource> r) {
+     if (!r) return;
+@@ -641,5 +644,5 @@
+ static BENC g_blit;
+ static NSMutableArray<dispatch_block_t> *g_commit_blocks;
+-static uint64_t g_alloc_fence[ALLOC_MAX]; static uint64_t g_alloc_waits, g_alloc_grown;
++static _Atomic uint64_t g_alloc_fence[ALLOC_MAX]; static _Atomic uint64_t g_alloc_waits, g_alloc_grown;
+ int mtl_wait(uint64_t fence, uint64_t timeout_ns);
+ static void up_flush(void);
+@@ -648,5 +651,5 @@
+ // The upload batch belongs only to the submit thread (the thread that called mtl_sub_begin): the batch's encoder cannot be used across threads. Every entry point asserts current thread == submit thread,
+ // and on mismatch prints the stack and aborts on the spot - so that 'another thread touched the batch' is exposed deterministically on Mac too, not by timing (real iOS device stuck at the main menu: the present thread flushed the submit thread's batch via q_cb).
+-static pthread_t g_sub_thread; static _Atomic int g_sub_thread_set;
++static _Atomic(pthread_t) g_sub_thread; static _Atomic int g_sub_thread_set;
+ static int on_sub_thread(void) { return atomic_load(&g_sub_thread_set) && pthread_equal(pthread_self(), g_sub_thread); }
+ static void up_owner_check(const char *where) {
+@@ -727,4 +730,5 @@
+     [g_cb beginCommandBufferWithAllocator:g_alloc4[alloc_i]];
+ #endif
++    mobileEncoding = g_cb != nil;
+     g_commit_blocks = [NSMutableArray array];
+     g_npost = 0; g_vis = nil; g_vis_n = 0; g_vis_cur = -1; g_npend = 0; g_pend_over = 0;
+@@ -864,10 +868,9 @@
+ __attribute__((constructor)) static void bp_t0(void) { g_bp_t0 = bp_now(); }
+ static int bootprof(void) { static int v = -1; if (v < 0) v = getenv("DM_BOOTPROF") != NULL; return v; }
+-static uint64_t g_bp_lib_n, g_bp_lib_ns, g_bp_pso_n, g_bp_pso_ns, g_bp_up_bytes, g_bp_first_present;
+-static uint64_t g_up_total_ns;   // 上传累计耗时（与逐帧 @upload_ms 同源） | Cumulative upload time (same source as the per-frame @upload_ms)
++static _Atomic uint64_t g_bp_lib_n, g_bp_lib_ns, g_bp_pso_n, g_bp_pso_ns, g_bp_up_bytes, g_bp_first_present;
++static _Atomic uint64_t g_up_total_ns;   // 上传累计耗时（与逐帧 @upload_ms 同源） | Cumulative upload time (same source as the per-frame @upload_ms)
+ // ---------- 按帧归集 GPU 时间 ----------
+ // ---------- Per-frame GPU time aggregation ----------
+-#define GRING 1024
+-static struct { _Atomic uint64_t frame, ns, t0, t1; _Atomic int pending; } g_gpu[GRING];   // t0 / t1：该帧最早 GPUStart / 最晚 GPUEnd（mach 绝对时间 ns） | t0 / t1: the frame's earliest GPUStart / latest GPUEnd (mach absolute time, ns)
++// Use the shared, generation-checked timing slots from MacGPUTiming.h.
+ static _Atomic uint64_t g_cur_frame;
+ static uint64_t g_bind_ns, g_bind_legacy_ns, g_bind_count;
+@@ -990,33 +993,20 @@
+ // GPU timing registration: gpu_tag_begin(frame) before commit, gpu_tag_done(frame, GPU start, GPU end) on completion (seconds on the CACurrentMediaTime base).
+ // Old-queue command buffers go through gpu_tag_f; the Metal 4 main submission backfills in the feedback of mtl_sub_commit (when switching to Metal 4 all the call sites were lost and the GPU column of the 「计时」(timing) line became empty)
+-static void gpu_tag_begin(uint64_t f) {
+-    unsigned k = f % GRING;
+-    if (atomic_load(&g_gpu[k].frame) != f) { atomic_store(&g_gpu[k].frame, f); atomic_store(&g_gpu[k].ns, 0); atomic_store(&g_gpu[k].pending, 0); atomic_store(&g_gpu[k].t0, UINT64_MAX); atomic_store(&g_gpu[k].t1, 0); }
+-    atomic_fetch_add(&g_gpu[k].pending, 1);
+-}
+-static void gpu_tag_done(uint64_t f, double g0, double g1) {
+-    unsigned k = f % GRING;
+-    if (atomic_load(&g_gpu[k].frame) != f) return;
+-    double d = g1 - g0;
+-    if (d > 0) {
+-        atomic_fetch_add(&g_gpu[k].ns, (uint64_t)(d * 1e9));
+-        uint64_t s0 = (uint64_t)(g0 * 1e9), s1 = (uint64_t)(g1 * 1e9), v;
+-        for (v = atomic_load(&g_gpu[k].t0); s0 < v && !atomic_compare_exchange_weak(&g_gpu[k].t0, &v, s0);) {}
+-        for (v = atomic_load(&g_gpu[k].t1); s1 > v && !atomic_compare_exchange_weak(&g_gpu[k].t1, &v, s1);) {}
+-    }
+-    atomic_fetch_sub(&g_gpu[k].pending, 1);
+-}
+-static void gpu_tag_f(id<MTLCommandBuffer> cb, uint64_t f) { gpu_tag_begin(f); [cb addCompletedHandler:^(id<MTLCommandBuffer> c) { gpu_tag_done(f, c.GPUStartTime, c.GPUEndTime); }]; }
++static void gpu_tag_f(id<MTLCommandBuffer> cb, uint64_t f) {
++    const uint64_t ticket = macTimeBegin(f);
++    [cb addCompletedHandler:^(id<MTLCommandBuffer> c) {
++        macTimeEnd(f, ticket, c.GPUStartTime, c.GPUEndTime);
++    }];
++}
+ void gpu_tag(id<MTLCommandBuffer> cb) { gpu_tag_f(cb, atomic_load(&g_cur_frame)); }
+ double mtl_gpu_ms(uint64_t f) {
+-    unsigned k = f % GRING;
+-    if (atomic_load(&g_gpu[k].frame) != f || atomic_load(&g_gpu[k].pending)) return -1;
+-    return atomic_load(&g_gpu[k].ns) / 1e6;
++    PJMacGPUTime t;
++    return macTimeRead(f, &t) ? t.ns / 1e6 : -1;
+ }
+ int mtl_gpu_span(uint64_t f, uint64_t *t0, uint64_t *t1) {
+-    unsigned k = f % GRING;
+-    if (atomic_load(&g_gpu[k].frame) != f || atomic_load(&g_gpu[k].pending)) return 0;
+-    *t0 = atomic_load(&g_gpu[k].t0); *t1 = atomic_load(&g_gpu[k].t1);
+-    return *t1 >= *t0 && *t1;
++    PJMacGPUTime t;
++    if (!macTimeRead(f, &t)) return 0;
++    *t0 = t.t0; *t1 = t.t1;
++    return 1;
+ }
+ static void rp_flush(void);
+@@ -1038,8 +1028,8 @@
+ #endif
+     [FB_ON(o, g_cb) FB_SEL:^(FB_ARG f) { (void)f; for (dispatch_block_t block in commit_blocks) block(); }];
+-    uint64_t gpu_f = atomic_load(&g_cur_frame); gpu_tag_begin(gpu_f);
++    uint64_t gpu_f = atomic_load(&g_cur_frame); const uint64_t timingTicket = macTimeBegin(gpu_f);
+     NSString *cctx = @(cctx_snap());
+     [FB_ON(o, g_cb) FB_SEL:^(FB_ARG cb) {
+-        gpu_tag_done(gpu_f, cb.GPUStartTime, cb.GPUEndTime);
++        macTimeEnd(gpu_f, timingTicket, cb.GPUStartTime, cb.GPUEndTime);
+         if (cb.error) { atomic_store(&g_last_commit_error, 1); static int n, nv; int victim = [cb.error.description containsString:@"InnocentVictim"]; if (victim ? nv++ < 1 : n++ < 8) MLOG("【红】命令缓冲错误详情 fence=%llu：%s | GPU %.3f→%.3f", (unsigned long long)fence, cb.error.description.UTF8String, cb.GPUStartTime, cb.GPUEndTime); if (!victim) MLOG("【红】出错那次提交的现场 fence=%llu：%s", (unsigned long long)fence, cctx.UTF8String); MLOG("【红】命令缓冲执行出错：%s", cb.error.localizedDescription.UTF8String); }
+         for (int i = 0; i < n; i++) {
+@@ -1072,5 +1062,5 @@
+ #endif
+     g_alloc_fence[g_alloc_cur] = fence;
+-    g_cb = nil;
++    g_cb = nil; mobileEncoding = 0;
+     g_commit_blocks = nil;
+     objc_autoreleasePoolPop(g_sub_pool); g_sub_pool = NULL;
+@@ -1086,6 +1076,7 @@
+     dl.tv_sec += ns / 1000000000ull; dl.tv_nsec = ns % 1000000000ull;
+     pthread_mutex_lock(&g_mu);
+-    int r = 0;
+-    while (g_done < fence) if ((r = pthread_cond_timedwait(&g_cv, &g_mu, &dl))) break;
++    while (g_done < fence) {
++        if (pthread_cond_timedwait(&g_cv, &g_mu, &dl)) break;
++    }
+     int ok = g_done >= fence;
+     pthread_mutex_unlock(&g_mu);
+@@ -1130,5 +1121,5 @@
+ // Cache tables on the replay hot path always use nvn_hmap (C hash, keys not boxed); the table stores CFBridgingRetain'ed objects, CFRelease'd on replace / delete
+ static void hm_rel(void *v) { CFRelease(v); }
+-static __unsafe_unretained id hm_get_id(const nvn_hmap *m, const void *k) { return (__bridge id)nvn_hm_get(m, k); }
++static id hm_get_id(const nvn_hmap *m, const void *k) { return (__bridge id)nvn_hm_get(m, k); }
+ static void hm_put_id(nvn_hmap *m, const void *k, id o) { void *old = nvn_hm_put(m, k, (void *)CFBridgingRetain(o)); if (old) CFRelease(old); }
+ static void hm_del_id(nvn_hmap *m, const void *k) { void *old = nvn_hm_del(m, k); if (old) CFRelease(old); }
+@@ -1138,5 +1129,5 @@
+ // Serial table generation: +1 when entries are added / removed or a packaged texture is replaced. Downstream caches (texture views, programs) record the generation at fetch time; if it is unchanged they can be used directly without another table lookup
+ static _Atomic uint64_t g_ser_gen = 1;
+-static __unsafe_unretained id serial_get(uint64_t k) { pthread_mutex_lock(&g_smu); __unsafe_unretained id o = hm_get_id(&g_by_serial, &k); pthread_mutex_unlock(&g_smu); return o; }
++static id serial_get(uint64_t k) { pthread_mutex_lock(&g_smu); id o = hm_get_id(&g_by_serial, &k); pthread_mutex_unlock(&g_smu); return o; }
+ static void serial_put(uint64_t k, id o) { pthread_mutex_lock(&g_smu); id old = hm_get_id(&g_by_serial, &k); if (old) defer_obj_release(old); hm_put_id(&g_by_serial, &k, o); g_ser_gen++; pthread_mutex_unlock(&g_smu); }
+ static void serial_del(uint64_t k) { pthread_mutex_lock(&g_smu); id old = hm_get_id(&g_by_serial, &k); if (old) defer_obj_release(old); hm_del_id(&g_by_serial, &k); g_ser_gen++; pthread_mutex_unlock(&g_smu); }
+@@ -1157,5 +1148,5 @@
+ }
+ #endif
+-static uint64_t g_pkg_uploads, g_pkg_reuploads, g_pkg_miss;
++static _Atomic uint64_t g_pkg_uploads, g_pkg_reuploads, g_pkg_miss;
+ static uint64_t g_pfv_upgrades;
+ // DM_NVN_DIRTYCHECK=1（诊断，对照真值）：每次使用都全量哈希池内容，变了却没被脏页跟踪检出 = 漏检
+@@ -1241,5 +1232,5 @@
+ static CENC g_up_ce;
+ static _Atomic int g_up_alloc_busy[3];
+-static unsigned g_up_seq;
++static _Atomic unsigned g_up_seq;
+ #define UP_BLOCK_SIZE (32u * 1024u * 1024u)
+ typedef struct {
+@@ -1375,5 +1366,5 @@
+     [g_q4 commit:buffers count:1 options:o];
+ #endif
+-    g_up_cb = nil; if (g_up_block) { defer_obj_release(g_up_block); g_up_block = nil; } g_up_block_off = g_up_block_size = 0;
++    mobileUploading = 0; g_up_cb = nil; if (g_up_block) { defer_obj_release(g_up_block); g_up_block = nil; } g_up_block_off = g_up_block_size = 0;
+     for (id obj in g_up_keep) defer_obj_release(obj);
+     [g_up_keep removeAllObjects];
+@@ -1390,9 +1381,9 @@
+     atomic_store(&g_up_alloc_busy[slot], 1);
+ #if DM_NVN_M3
+-    g_up_cb = [g_q commandBuffer];
++    g_up_cb = [g_q commandBuffer]; mobileUploading = g_up_cb != nil;
+     g_up_ce = [g_up_cb computeCommandEncoder];
+ #else
+     [g_up_alloc4[slot] reset];
+-    g_up_cb = [g_dev newCommandBuffer];
++    g_up_cb = [g_dev newCommandBuffer]; mobileUploading = g_up_cb != nil;
+     [g_up_cb beginCommandBufferWithAllocator:g_up_alloc4[slot]];
+     g_up_ce = [g_up_cb computeCommandEncoder];
+@@ -1995,5 +1986,5 @@
+ static int tbdr_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_NVN_TBDR"), *r = getenv("DM_NVN_RULER"); v = !(e && !strcmp(e, "0")); g_ruler_truth = r && !strcmp(r, "1"); if (!v) MLOG("DM_NVN_TBDR=0：TBDR 优化全关（等价对照用）"); } return v && !g_ruler_truth; }
+ int dm_nvn_ruler_truth(void) { tbdr_on(); return g_ruler_truth; }   // 视觉尺子真值阶段（宿主侧的被测设置据此让开，如 3D 渲染比例） | Visual ruler ground-truth phase (host-side settings under test yield accordingly, e.g. the 3D render scale)
+-static int rt_range_on(void) { static int v = -1; if (v < 0) { const char *e=getenv("DM_NVN_RT_RANGE"); v=e && !strcmp(e,"1"); } return v; }   // 窄候选，缺省关 | Narrow candidate, off by default
++static int rt_range_on(void) { static _Atomic int v = -1; if (v < 0) { const char *e=getenv("DM_NVN_RT_RANGE"); v=e && !strcmp(e,"1"); } return v; }   // 窄候选，缺省关 | Narrow candidate, off by default
+ static uint64_t g_sd_dead_bytes, g_sd_n_dead, g_sd_n_all;
+ // ---------- 跨提交附件有效性账本 ----------
+@@ -2385,4 +2376,9 @@
+ static NSMutableDictionary<NSString *, NvShader *> *g_shcache;
+ 
++// The shared cache outlives a song. C1 buffers are constant and zero-padded.
++// Match the entire byte sequence (not just its hash), retain no extra Metal
++// buffers, and keep the original 64 KiB extent for dynamic shader indexing.
++static NSMapTable<NSData *, id<MTLBuffer>> *mobileConstants;
++static uint64_t mobileConstantHits;
+ static void c1_store(NvShader *o) {
+     size_t len = o->rf.c1_len;
+@@ -2391,8 +2387,24 @@
+     os_unfair_lock_lock(&g_c1_lock);   // 预热线程与提交线程都会载入着色器 | Both the warm-up thread and the submit thread load shaders
+     if (!g_c1_full_valid || [g_c1_full containsObject:guardKey]) {   // 运行时下标未证有界：独占 64 KiB 全零（同原实现） | Runtime index not proven bounded: exclusive 64 KiB of all zeros (same as the original implementation)
+-        o->c1buf = [g_dev newBufferWithLength:C1_DECL_SIZE options:MTLResourceStorageModeShared]; o->c1_gpu = pjdv_buffer_address(o->c1buf);
++        if (len > C1_DECL_SIZE) {
++            os_unfair_lock_unlock(&g_c1_lock);
++            MDIE("C1 data exceeds declared size");
++        }
++        if (!mobileConstants) mobileConstants = [NSMapTable strongToWeakObjectsMapTable];
++        NSData *key = [NSData dataWithBytes:o->rf.c1 length:len];
++        id<MTLBuffer> shared = [mobileConstants objectForKey:key];
++        if (shared && shared.device == g_dev) {
++            o->c1buf = shared;
++            o->c1_gpu = pjdv_buffer_address(shared);
++            mobileConstantHits++;
++            os_unfair_lock_unlock(&g_c1_lock);
++            return;
++        }
++        o->c1buf = [g_dev newBufferWithLength:C1_DECL_SIZE options:MTLResourceStorageModeShared];
++        o->c1_gpu = pjdv_buffer_address(o->c1buf);
+         if (!o->c1buf) { os_unfair_lock_unlock(&g_c1_lock); MDIE("c1 独占缓冲分配失败"); }
+         res_add(o->c1buf);
+         memset(o->c1buf.contents, 0, C1_DECL_SIZE); memcpy(o->c1buf.contents, o->rf.c1, len);
++        [mobileConstants setObject:o->c1buf forKey:key];
+         g_c1_alloc_bytes += C1_DECL_SIZE; g_c1_data_bytes += len; g_c1_count++; g_c1_exclusive++;
+         os_unfair_lock_unlock(&g_c1_lock);
+@@ -2429,5 +2441,5 @@
+ static _Atomic int g_warm_running;   // 后台预热还没跑完（进局读取画面据此多等一会儿，见 mtl_warm_wait） | Background warm-up has not finished yet (the loading screen on entering a run waits a little longer based on this, see mtl_warm_wait)
+ static uint64_t g_warm_shaders, g_warm_rps, g_warm_cps, g_warm_skip_fz;
+-static uint64_t g_warm_claim_shaders, g_warm_claim_rps, g_warm_claim_cps;
++static _Atomic uint64_t g_warm_claim_shaders, g_warm_claim_rps, g_warm_claim_cps;
+ static id<MTLFunction> bf_fn(NvShader *fs, const int *fx, uint8_t fbmask, const uint8_t *lmap);
+ static int rt_range_bindings_ro(NSDictionary *j);
+@@ -2765,5 +2777,5 @@
+ }
+ static const prog_t *lp;static uint64_t lser,lgen;static NvProg *lpr;
+-static __unsafe_unretained NvProg *prog_get(const prog_t *cp) {   // 只在提交线程调用 | Called only on the submit thread
++static NvProg *prog_get(const prog_t *cp) {   // 只在提交线程调用 | Called only on the submit thread
+     prog_t *p = (prog_t *)cp;
+     // Session-owned fast lookup is invalidated before guest data is reset.   // 上次结果：同一对象、同一序号且序号表未变即直接用 | Last result: same object, same serial and unchanged serial table means it is used directly
+@@ -2825,5 +2837,5 @@
+     pthread_mutex_unlock(&g_rmu);
+ }
+-static MTLTextureType ttype(int target, int fallback) {
++static MTLTextureType ttype(int target, MTLTextureType fallback) {
+     switch (target) { case 0: return MTLTextureType1D; case 1: case 7: return MTLTextureType2D; case 2: return MTLTextureType3D;
+         case 3: return MTLTextureType1DArray; case 4: return MTLTextureType2DArray; case 5: return MTLTextureType2DMultisample;
+@@ -3141,5 +3153,5 @@
+     return ps;
+ }
+-static __unsafe_unretained id<MTLRenderPipelineState> pso_get(NvProg *pr, MTLRenderPassDescriptor *unused) {
++static id<MTLRenderPipelineState> pso_get(NvProg *pr, MTLRenderPassDescriptor *unused) {
+     (void)unused;
+     __unsafe_unretained NvShader *vs = pr->sh[0], *fs = pr->sh[1];
+@@ -3199,5 +3211,7 @@
+             NSString *txt;
+ #if DM_GAME_M39
+-            if ([path isEqual:g_priority_pso_path]) {
++            if ([path isEqual:g_priority_pso_path] ||
++                [path.lastPathComponent isEqual:@"MobilePipelineWarm.tsv"] ||
++                [path.lastPathComponent isEqual:@"MobileSongWarm.tsv"]) {
+                 NSMutableString *verified = [NSMutableString string];
+                 for (NSString *k in pjdv_priority_read(path)) [verified appendFormat:@"R\t%@\n", k];
+@@ -3271,4 +3285,9 @@
+ #if DM_GAME_M39
+         pjdv_priority_configure();
++        // Descriptors only. Each device compiles its own Metal libraries and PSOs.
++        for (NSString *name in @[@"MobilePipelineWarm.tsv", @"MobileSongWarm.tsv"]) {
++            NSString *manifest = [g_shmap_path.stringByDeletingLastPathComponent stringByAppendingPathComponent:name];
++            if ([NSFileManager.defaultManager fileExistsAtPath:manifest]) [all addObject:manifest];
++        }
+         if (g_priority_pso_path && [NSFileManager.defaultManager fileExistsAtPath:g_priority_pso_path])
+             [all addObject:g_priority_pso_path];
+@@ -4005,5 +4024,6 @@
+     for (int guard = 0; guard < 1000000; guard++) {
+         op_hdr h; memcpy(&h, p, sizeof h);
+-        const void *a = p + 8; g_ds_scanned++;
++        if (++g_ds_scanned > 256) return DS_USED;
++        const void *a = p + 8;
+         if (g_hoist_n && hoist_skipped(p)) { p += h.size; continue; }   // 已提前执行的清除通道 | Clear pass already executed early
+         switch (h.op) {
+@@ -4773,5 +4793,6 @@
+     typeof(S) save; memcpy(&save, &S, sizeof S); p_scissor sc = R.sc; int has_sc = R.has_sc; int vis = g_vis_counting;
+     const uint8_t *en0 = g_exec_next; g_defer_replaying = 1; g_exec_next = NULL;
+-    for (int gi, after = 0; (gi = defer_next(1, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born;   // 按创建先后：各组 P 区间不交叠且先后排列，组序即原绘制顺序 | In creation order: the groups' P ranges do not overlap and are arranged in sequence, so the group order is the original draw order
++    uint64_t after = 0;
++    for (int gi; (gi = defer_next(1, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born;   // 按创建先后：各组 P 区间不交叠且先后排列，组序即原绘制顺序 | In creation order: the groups' P ranges do not overlap and are arranged in sequence, so the group order is the original draw order
+         g_defer_cur = d; if (d->reset_between) g_vis_counting = 0;
+         { static int once; if (!once++) MLOG("推迟合并通道：首例 通道 %llu，组 %d 回放绘制 %d 次", g_stat_pass, gi, d->n); }   // 多组时首个回放前可能已建多组，不能按 g_defer_n == 1 判 | With multiple groups, several groups may already have been created before the first replay, so it cannot be judged by g_defer_n == 1
+@@ -4787,5 +4808,6 @@
+     if (g_enc) { enc_r_end(g_enc); g_enc = nil; }
+     typeof(S) save; memcpy(&save, &S, sizeof S); p_set_rt rt = R.rt; g_defer_replaying = 1;
+-    for (int gi, after = 0; (gi = defer_next(0, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born; g_defer_cur = d; R.rt = d->p_rt; R.has_rt = 1; memcpy(R.clear_c, d->clear_c, 8); memcpy(R.cc, d->cc, sizeof R.cc);
++    uint64_t after = 0;
++    for (int gi; (gi = defer_next(0, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born; g_defer_cur = d; R.rt = d->p_rt; R.has_rt = 1; memcpy(R.clear_c, d->clear_c, 8); memcpy(R.cc, d->cc, sizeof R.cc);
+         R.clear_d = d->clear_d; R.clear_s = d->clear_s; R.cd = d->cd; R.cs = d->cs;
+         for (int i = 0; i < d->n; i++) { defer_snap *z = &d->snap[i]; memcpy(&S, z->S_, sizeof S); args_dirty_all(); R.sc = z->sc; R.has_sc = z->has_sc; g_pso_dirty = g_dss_dirty = 1; g_pso_lmap = z->pm; draw(z->idx ? NULL : &z->dw, z->idx ? &z->di : NULL); }
+@@ -4918,5 +4940,6 @@
+     // Chained: this render pass is exactly the Q of upstream groups (they are at_q, waiting to be replayed when this render pass opens), and this render pass is itself deferred as a whole -- the upstream groups are merged into the new group in creation order:
+     // the target space of an upstream group = this render pass's targets = the new group's P targets, and the snapshot's mapping is composed as pm' = upstream lmap o pm; the upstream clears are already in R and are carried along with the new group below
+-    for (int gi, after = 0; (gi = defer_next(1, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born; if (d == &g_defer) continue;
++    uint64_t after = 0;
++    for (int gi; (gi = defer_next(1, after)) >= 0;) { defer_t *d = &g_defer_slots[gi]; after = d->born; if (d == &g_defer) continue;
+         for (int k = 0; k < 8; k++) if (d->lmap[k] != 0xff && d->lmap[k] != k) { g_defer.reason = 18; goto fail; }   // 只并恒等映射的上游组（见 defer_q_superset） | Only merge in upstream groups with an identity mapping (see defer_q_superset)
+         for (int i = 0; i < d->n; i++) { defer_snap z = d->snap[i]; uint8_t pm[8]; for (int k = 0; k < 8; k++) pm[k] = d->lmap[k] == 0xff || d->lmap[k] >= 8 ? 0xff : z.pm[d->lmap[k]];
+@@ -5457,4 +5480,7 @@
+     const int fragment_depth = R.rt.depth && pr->sh[1] && pr->sh[1]->rf.writes_depth;
+     if (fragment_depth && g_enc && !g_pass.hd) rp_end();
++    // A later draw can still require a plane after a state/encoder change.
++    if (g_enc && g_enc_mode == 2 && R.rt.depth && (S.ds.dt || S.ds.dw || S.ds.st))
++        rp_end();
+     // 续用的通道可能是少挂深度 / 模板开的（开法 2 / 3 / 4）：这次绘制要的平面没挂，就在它之前切开（重开时按新前瞻挂）
+     // The continued render pass may have been opened with fewer depth / stencil attachments (open modes 2 / 3 / 4): if the plane this draw needs is not attached, split before it (on reopen, attach per the new lookahead)
+@@ -5487,5 +5513,14 @@
+ frz_plain:;
+     PJDVHDRScene *hdrScene=pjdv_hdr_before_draw(pr);
+-    int need = g_enc || !tbdr_on() ? 3 : pass_ds_need();
++    // Keep all cross-pass predictions disabled. For a color draw, omit both
++    // depth and stencil only if the bounded scan proves neither plane is used
++    // through the end of this pass. Leave clears and partial cases unchanged.
++    int need = 3;
++    if (!g_enc) {
++        if (tbdr_on()) need = pass_ds_need();
++        else if (R.rt.n == 1 && R.rt.color[0] && R.rt.depth && !fragment_depth &&
++                 !R.clear_d && !R.clear_s && !S.ds.dt && !S.ds.dw && !S.ds.st &&
++                 pass_ds_need() == 0) need = 0;
++    }
+     if (fragment_depth) need |= 1;
+     int mode = defer_q_draw ? 0 : need == 0 ? 2 : need == 2 ? 3 : need == 1 ? 4 : 0;   // 2 都不挂 3 只挂模板 4 只挂深度 | 2 attach neither, 3 attach stencil only, 4 attach depth only
+@@ -6361,10 +6396,7 @@
+ static _Atomic int g_note_display_active;
+ static _Atomic uint64_t g_note_display_epoch = 1;
+-extern id<MTLTexture> pjdv_note_replay_copy(uint64_t, uint64_t) __attribute__((weak_import));
+ #include "chart120/pjdv_note_snapshot.h"
+ extern int pjdv_note_snapshot_copy_for_frame(uint64_t, PJDVNoteSnapshot *) __attribute__((weak_import));
+ extern void pjdv_note_snapshot_reset(void) __attribute__((weak_import));
+-extern void pjdv_note_replay_reset(void) __attribute__((weak_import));
+-extern int pjdv_note_quad_resolver_ready(void) __attribute__((weak_import));
+ int pjdv_note_ui_supported(void) {
+ #if TARGET_OS_SIMULATOR || !DM_NVN_M3
+@@ -6372,6 +6404,5 @@
+ #endif
+     if (@available(macCatalyst 17.0, iOS 17.0, macOS 14.0, *)) {
+-        return pjdv_note_replay_copy && pjdv_note_snapshot_copy_for_frame &&
+-               pjdv_note_quad_resolver_ready && pjdv_note_quad_resolver_ready();
++        return pjdv_note_snapshot_copy_for_frame && pjdv_note_quad_resolver_ready();
+     }
+     return 0;
+@@ -6381,12 +6412,10 @@
+         atomic_fetch_add(&g_note_display_epoch, 1);
+         if (pjdv_note_snapshot_reset) pjdv_note_snapshot_reset();
+-        if (pjdv_note_replay_reset) pjdv_note_replay_reset();
++        pjdv_note_replay_reset();
+     }
+ }
+ int pjdv_note_display_active(void) {
+-    return atomic_load(&g_note_display_active) && pjdv_note_replay_copy != NULL &&
+-           !atomic_load(&g_game_fg_mode);
+-}
+-static _Atomic int g_game_fg_previous_link;
++    return atomic_load(&g_note_display_active) && !atomic_load(&g_game_fg_mode);
++}
+ static void pjdv_game_fg_reset(void);
+ int pjdv_game_frame_generation_mode(void){return atomic_load(&g_game_fg_mode);}
+@@ -6397,6 +6426,4 @@
+     int previous=atomic_exchange(&g_game_fg_mode,mode);
+     if(previous!=mode){pjdv_game_fg_reset();
+-        if(mode){if(!previous)g_game_fg_previous_link=g_dm_present_link;g_dm_present_link=pjdv_fg_link_mode(mode);}
+-        else g_dm_present_link=g_game_fg_previous_link;
+         MLOG("PJDV real-game image FG mode%d; source %d, output%d; whole frame, NOT MetalFX",mode,pjdv_fg_source_hz(mode),pjdv_fg_output_hz(mode));}
+ }
+@@ -6687,5 +6714,5 @@
+ static id<MTLRenderPipelineState> g_blit_pso; static MTLPixelFormat g_blit_fmt;
+ static id<MTLSamplerState> g_blit_samp;
+-static uint64_t g_present_n;
++static _Atomic uint64_t g_present_n;
+ uint64_t mtl_present_count(void) { return g_present_n; }   // 实际出图次数（发热归因 DM_HEAT 算出图帧率） | Actual present count (heat attribution DM_HEAT computes the present frame rate)
+ void mtl_res_snapshot(mtl_res_count *out) {
+@@ -7049,4 +7076,20 @@
+ static pres_ent g_pres[PRING];
+ static pthread_mutex_t g_pres_mu = PTHREAD_MUTEX_INITIALIZER;
++// The game starts at window present 1 again on re-entry. Metal tickets
++// never restart. Discarded requests consume a window number but no ticket.
++static struct { uint64_t sequence, ticket; } mobileWindow[PRING];
++static uint64_t mobileSequence;
++static void mobileWindowReset(void) {
++    pthread_mutex_lock(&g_pres_mu);
++    memset(mobileWindow, 0, sizeof mobileWindow);
++    mobileSequence = 0;
++    pthread_mutex_unlock(&g_pres_mu);
++}
++static void mobileWindowRecord(uint64_t ticket) {
++    pthread_mutex_lock(&g_pres_mu);
++    const uint64_t n = ++mobileSequence;
++    mobileWindow[n % PRING] = (typeof(mobileWindow[0])){n, ticket};
++    pthread_mutex_unlock(&g_pres_mu);
++}
+ static void record_present_time(uint64_t ticket, double time) {
+     pthread_mutex_lock(&g_pres_mu);
+@@ -7059,7 +7102,8 @@
+ double mtl_presented_time(uint64_t n) {
+     pthread_mutex_lock(&g_pres_mu);
+-    pres_ent entry = g_pres[n % PRING];
++    const typeof(mobileWindow[0]) request = mobileWindow[n % PRING];
++    const pres_ent entry = g_pres[request.ticket % PRING];
+     pthread_mutex_unlock(&g_pres_mu);
+-    return entry.n == n ? entry.t : 0;
++    return request.sequence == n && request.ticket && entry.n == request.ticket ? entry.t : 0;
+ }
+ static _Atomic uint64_t g_drawable_ns;   // 出图里等 nextDrawable 的累计墙钟（计时埋点） | Accumulated wall clock waiting for nextDrawable in present (timing instrumentation)
+@@ -7363,5 +7407,4 @@
+     if (g_present_stall_ns) { struct timespec ts = {0, (long)g_present_stall_ns}; nanosleep(&ts, NULL); }
+     g_present_n++;
+-    if (g_use != USE_OFF && g_use != USE_DONE) use_tick();
+     if (bootprof() && (g_present_n == 1 || g_present_n % 120 == 0)) {
+         if (g_present_n == 1) g_bp_first_present = bp_now() - g_bp_t0;
+@@ -7443,5 +7486,5 @@
+ typedef struct { tex_t t; double period; uint64_t frame; int crop[4]; double t_in; uint64_t sourceFence; } pq_item;   // t_in：游戏把这一帧交进出图队列的时刻（CACurrentMediaTime） | t_in: the time the game handed this frame into the present queue (CACurrentMediaTime)
+ static pq_item g_pq[PQ];
+-static uint64_t g_pq_in;
++static _Atomic uint64_t g_pq_in;
+ static int present_now(const tex_t *, double, uint64_t, uint64_t, const int[4], id<CAMetalDrawable>, double, uint64_t);
+ 
+@@ -7487,5 +7530,5 @@
+     bool secondary = pjdv_note_clock_take(&noteClock, atomic_load(&g_note_display_epoch),
+                                             update.targetPresentationTimestamp, sourceWaiting);
+-    if ((!g_dm_present_link && !active) || !sourceWaiting) {
++    if ((!g_dm_present_link && !active && !pjdv_game_frame_generation_mode()) || !sourceWaiting) {
+         pthread_mutex_unlock(&g_pq_mu);
+         if (secondary && active && update.drawable.texture.pixelFormat != MTLPixelFormatRGBA16Float) {
+@@ -7499,4 +7542,5 @@
+     pq_item it = g_pq[(g_pq_in - 1) % PQ]; g_link_it_tin = it.t_in;
+     g_pq_read = g_pq_in;
++    mobileLinkEncoding = 1;
+     if (ticket > first) { g_link_dropped += ticket - first; for (uint64_t k = first; k < ticket; k++) record_present_time(k, -1); }
+     if (ticket > 1 && g_pq_done < ticket - 1) g_pq_done = ticket - 1;
+@@ -7522,10 +7566,9 @@
+         pjdv_note_clock_arm(&noteClock,it.frame,atomic_load(&g_note_display_epoch),update.targetPresentationTimestamp);
+     }
+-    if (!submitted) {
+-        pthread_mutex_lock(&g_pq_mu);
+-        if (ticket > g_pq_done) g_pq_done = ticket;
+-        pthread_cond_broadcast(&g_pq_cv);
+-        pthread_mutex_unlock(&g_pq_mu);
+-    }
++    pthread_mutex_lock(&g_pq_mu);
++    mobileLinkEncoding = 0;
++    if (!submitted && ticket > g_pq_done) g_pq_done = ticket;
++    pthread_cond_broadcast(&g_pq_cv);
++    pthread_mutex_unlock(&g_pq_mu);
+ }
+ @end
+@@ -7615,6 +7658,6 @@
+         if (pjdv_test_macos11_api()) { g_dm_present_link = 0; return; }
+         int fg = pjdv_game_frame_generation_mode();
+-        if (fg) g_dm_present_link = pjdv_fg_link_mode(fg);
+-        int want = pjdv_note_display_active() ? 2 : g_dm_present_link;
++        // Derive the effective cadence without overwriting the native preference.
++        int want = fg ? pjdv_fg_link_mode(fg) : pjdv_note_display_active() ? 2 : g_dm_present_link;
+         if (want < 0 || want > 2) {
+             pthread_mutex_lock(&g_pq_mu);
+@@ -7641,6 +7684,7 @@
+         for (uint64_t k = g_pq_read + 1; k <= g_pq_in; k++) record_present_time(k, -1);
+         g_link_dropped += n; g_pq_read = g_pq_in;
+-        while (g_pq_inflight) pthread_cond_wait(&g_pq_cv, &g_pq_mu);
+-        if (g_pq_done < g_pq_in) g_pq_done = g_pq_in;
++        const uint64_t retired = g_pq_read;
++        while (mobileLinkEncoding || g_pq_inflight) pthread_cond_wait(&g_pq_cv, &g_pq_mu);
++        if (g_pq_done < retired) g_pq_done = retired;
+         pthread_cond_broadcast(&g_pq_cv);
+         if (n) MLOG("进后台：丢弃排队中未上屏的 %llu 帧（显示节拍在后台不回调）", (unsigned long long)n);
+@@ -7674,4 +7718,5 @@
+ static void present_start(void) { pthread_t th; if (pthread_create(&th, NULL, present_main, NULL)) MDIE("出图线程起不来"); pthread_detach(th); }
+ static _Atomic int g_present_discard;
++static _Atomic uint64_t mobileSuspendEpoch;
+ void mtl_link_pause(int on);
+ // 前端进后台、等游戏存盘那一小段：出图直接丢（显示节拍后台不回调，入队会把游戏线程堵住；画面也没人看）。
+@@ -7681,7 +7726,30 @@
+ // When turned on, also clear the frames already queued: the system first stops the display-link callback and only afterwards notifies about going to the background, and in that gap the game has already filled the swapchain and is stuck at "before acquiring the next texture, wait for its previous present to be processed"
+ // (hle_nvn.c nvnWindowAcquireTexture -> mtl_present_wait). Without clearing, the game cannot advance a single tick during those 2.5 seconds of waiting for the save, and the save is not written (the same pattern three times in player logs: 3 frames queued, 0 submits)
+-void mtl_present_discard(int on) { if(on){atomic_fetch_add(&g_note_display_epoch,1);if(pjdv_note_snapshot_reset)pjdv_note_snapshot_reset();if(pjdv_note_replay_reset)pjdv_note_replay_reset();pjdv_game_fg_reset();} atomic_store(&g_present_discard, on != 0); if (on) present_drop_for_suspend(); }
++void mtl_present_discard(int on) {
++    pthread_mutex_lock(&g_pq_mu);
++    atomic_store(&g_present_discard, on != 0);
++    if (on) atomic_fetch_add(&mobileSuspendEpoch, 1);
++    pthread_cond_broadcast(&g_pq_cv);
++    pthread_mutex_unlock(&g_pq_mu);
++    if (!on) return;
++    atomic_fetch_add(&g_note_display_epoch, 1);
++    if (pjdv_note_snapshot_reset) pjdv_note_snapshot_reset();
++    pjdv_note_replay_reset();
++    pjdv_game_fg_reset();
++    present_drop_for_suspend();
++}
++// Caller holds g_pq_mu. A producer woken by suspend cannot append to a
++// drained queue, even if foreground recovery has already cleared discard.
++static bool mobileAwaitSpace(uint64_t epoch) {
++    while (!atomic_load(&g_present_discard) && epoch == atomic_load(&mobileSuspendEpoch)) {
++        if (g_pq_in - g_pq_done < PQ) return true;
++        pthread_cond_wait(&g_pq_cv, &g_pq_mu);
++    }
++    return false;
++}
+ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
+-    if (atomic_load(&g_present_discard)) return 0;   // 票号 0 = 没有待完成的上屏，取交换链贴图处不等 | Ticket number 0 = no pending present; the swapchain texture acquire does not wait
++    const uint64_t epoch = atomic_load(&mobileSuspendEpoch);
++    if (atomic_load(&g_present_discard)) { mobileWindowRecord(0); return 0; }
++    if (g_use != USE_OFF && g_use != USE_DONE) use_tick();
+     if (t) { xv_check(t->serial, 0, 0, "出图"); if (g_xv_npresent < 128) g_xv_present[g_xv_npresent++] = t->serial; }
+     static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, present_start);
+@@ -7694,16 +7762,18 @@
+     }
+     pthread_mutex_lock(&g_pq_mu);
+-    while (g_pq_in - g_pq_done >= PQ) pthread_cond_wait(&g_pq_cv, &g_pq_mu);   // 队满才等；正常由 AcquireTexture 先挡住 | Wait only when the queue is full; normally AcquireTexture blocks first
++    if (!mobileAwaitSpace(epoch)) {
++        pthread_mutex_unlock(&g_pq_mu);
++        mobileWindowRecord(0);
++        return 0;
++    }
+     pq_item *it = &g_pq[g_pq_in % PQ]; *it = (pq_item){*t, period, atomic_load(&g_cur_frame), {0}, CACurrentMediaTime(),g_fence};
+     if (crop) memcpy(it->crop, crop, sizeof it->crop);   // 当帧状态随票号入队，不在出图线程晚读可变window | The current frame's state is enqueued with the ticket number, rather than reading the mutable window late on the present thread
+     uint64_t tk = ++g_pq_in;
++    mobileWindowRecord(tk);
+     pthread_cond_broadcast(&g_pq_cv);
+     pthread_mutex_unlock(&g_pq_mu);
+     return tk;
+ }
+-// 丢弃期间不等：标志置上之后才入队的那一帧（出图线程正好走过了标志检查）没人取，等它就又卡住；它留给随后的 mtl_drain 清
+-// 节拍模式下不无限等：见 STALL_NS 处的说明。只丢「还没被节拍取走」的帧，已在上屏途中的那张等它交给 GPU（同进后台的丢法）
+-// Do not wait during discard: the frame enqueued only after the flag was set (the present thread had just passed the flag check) has nobody to take it, and waiting for it would stall again; it is left for the following mtl_drain to clear
+-// Do not wait indefinitely in display-link mode: see the note at STALL_NS. Only frames "not yet taken by the display link" are dropped; the one already on its way to the screen is waited for until handed to the GPU (same dropping as when entering the background)
++// Discard wakes the queue and its waiters even if display ticks have stopped.
+ void mtl_present_wait(uint64_t tk) {
+     pthread_mutex_lock(&g_pq_mu);
+@@ -7715,5 +7785,5 @@
+         // Already determined to be in a stall (when the display link comes back the callback first clears g_stall_t0, then records the display-link tick time): no longer wait 100 ms in vain every frame, drop directly, and the game proceeds by its own display-link wait timeout (about two ticks)
+         if (!g_stall_t0 && (pthread_cond_timedwait(&g_pq_cv, &g_pq_mu, &ts) != ETIMEDOUT || g_pq_done >= tk)) continue;
+-        uint64_t now = now_ns(), last = __atomic_load_n(&g_link_tick_ns, __ATOMIC_RELAXED);
++        uint64_t now = now_ns(), last = atomic_load_explicit(&g_link_tick_ns, memory_order_relaxed);
+         if (g_pq_read >= tk) continue;
+         if (now - last < STALL_NS) { pthread_cond_timedwait(&g_pq_cv, &g_pq_mu, &ts); continue; }   // 节拍还在走，只是这张还没轮到：接着等（有上限，不空转） | The display link is still running, it is just not this one's turn yet: keep waiting (bounded, no busy spinning)
+@@ -7721,5 +7791,5 @@
+         for (uint64_t k = g_pq_read + 1; k <= tk; k++) record_present_time(k, -1);
+         g_link_dropped += n; g_pq_read = tk;
+-        while (g_pq_inflight) pthread_cond_wait(&g_pq_cv, &g_pq_mu);
++        while (mobileLinkEncoding || g_pq_inflight) pthread_cond_wait(&g_pq_cv, &g_pq_mu);
+         if (g_pq_done < tk) g_pq_done = tk;
+         pthread_cond_broadcast(&g_pq_cv);
+@@ -7791,6 +7861,6 @@
+     MLOG("等待点状态：主栅栏 已提交 %llu / 已完成 %llu；主分配器栅栏 [%llu %llu %llu]；上传 未完成 %d、分配器占用 [%d %d %d]、序号 %u、有未冲刷批次 %d；出图队列 入 %llu / 完成 %llu；主命令缓冲在编 %d、提交线程已设 %d",
+          (unsigned long long)g_fence, (unsigned long long)g_done, (unsigned long long)g_alloc_fence[0], (unsigned long long)g_alloc_fence[1], (unsigned long long)g_alloc_fence[2],
+-         atomic_load(&g_up_pending), atomic_load(&g_up_alloc_busy[0]), atomic_load(&g_up_alloc_busy[1]), atomic_load(&g_up_alloc_busy[2]), g_up_seq, g_up_cb != nil,
+-         (unsigned long long)g_pq_in, (unsigned long long)g_pq_done, g_cb != nil, atomic_load(&g_sub_thread_set));
++         atomic_load(&g_up_pending), atomic_load(&g_up_alloc_busy[0]), atomic_load(&g_up_alloc_busy[1]), atomic_load(&g_up_alloc_busy[2]), g_up_seq, mobileUploading,
++         (unsigned long long)g_pq_in, (unsigned long long)g_pq_done, mobileEncoding, atomic_load(&g_sub_thread_set));
+ }
+ void mtl_alloc_stats(uint64_t *waits, uint64_t *grown, int *n) { *waits = g_alloc_waits; *grown = g_alloc_grown; *n = g_alloc_n; }   // 主提交分配器池：等过几次、扩过几次、现有几个 | Main submit allocator pool: how many times it waited, how many times it grew, how many exist now
+@@ -7833,4 +7903,5 @@
+     // must finish submitting and its GPU completion must run before cleanup.
+     if (!wait_present_idle(5000)) return 0;
++    macResetTiming();
+ #if !TARGET_OS_SIMULATOR
+     pjdv_rt_stage_release();
+@@ -7887,4 +7958,9 @@
+     g_xv_n=g_xv_ntrial=g_xv_ntouch=g_xv_npresent=0;g_nsd=0;g_rt_range_active=g_rt_range_pending=0;
+     atomic_store(&g_sub_thread_set,0);atomic_fetch_add(&g_reg_gen,1);res_commit();
++    os_unfair_lock_lock(&g_c1_lock);
++    uint64_t sharedHits = mobileConstantHits;
++    os_unfair_lock_unlock(&g_c1_lock);
++    MLOG("Mobile Metal process totals: C1 reuse=%llu depth-stencil omissions=%llu warmed PSOs claimed=%llu",
++         (unsigned long long)sharedHits, (unsigned long long)g_stat_ds_omit, (unsigned long long)atomic_load(&g_warm_claim_rps));
+     MLOG("PJDV session Metal released: serials=%u pools=%d textures=%d samplers=%d deferred=%lu resident=%lu allocated=%llu",
+         g_by_serial.n,g_npool,g_ntreg,g_nsreg,(unsigned long)g_deferred.count,(unsigned long)g_res_objects.count,(unsigned long long)g_dev.currentAllocatedSize);
+@@ -7910,4 +7986,8 @@
+     MLOG("PJDV session Metal idle: deferred=%lu resident=%lu allocated=%llu",(unsigned long)g_deferred.count,(unsigned long)g_res_objects.count,(unsigned long long)g_dev.currentAllocatedSize);
+ }
+-void pjdv_metal_session_begin(void){mtl_present_discard(0);mtl_link_pause(0);}
+-#endif
++void pjdv_metal_session_begin(void) {
++    mobileWindowReset();
++    mtl_present_discard(0);
++    mtl_link_pause(0);
++}
++#endif

@@ -9,10 +9,12 @@
 // Only the display link and layer are represented by a probe in this test.
 #define MLOG(...) ((void)0)
 #define MDIE(...) abort()
-static int g_dm_present_link,g_present_latency=1;
+static _Atomic int g_dm_present_link;
+static int g_present_latency=1;
 static _Atomic int fakeLegacy,fakeFG,fakeNative=60,gate,entered,invalidations;
 static int pjdv_test_macos11_api(void){return fakeLegacy;}
 static int pjdv_game_frame_generation_mode(void){return fakeFG;}
+static int pjdv_note_display_active(void){return 0;}
 static int mtl_fps_target(void){return fakeNative;}
 static NSObject *layer;
 static void *front_metal_layer(void){return (__bridge void *)layer;}
@@ -66,6 +68,9 @@ static void cadence(float target){
 static void *timestamps(void *role) {
     for (uint64_t n = 1; n <= 8 * PRING; n++) {
         if (role) {
+#if PJDV_MOBILE_REQUESTS
+            mobileWindowRecord(n);
+#endif
             record_present_time(n, (double)n / 8);
         } else {
             double time = mtl_presented_time(n);
@@ -82,9 +87,24 @@ static void check_timestamps(void) {
     pthread_join(writer, NULL);
     // A delayed callback for the first frame arrives after a wrap.
     uint64_t newer = 8 * PRING + 1;
+#if PJDV_MOBILE_REQUESTS
+    mobileWindowRecord(newer);
+#endif
     record_present_time(newer, -1);
     record_present_time(1, .5);
     expect(mtl_presented_time(newer) == -1 && !mtl_presented_time(1), "old callback replaced dropped frame");
+#if PJDV_MOBILE_REQUESTS
+    mobileWindowReset();
+    expect(!mtl_presented_time(1), "new window inherited old timings");
+    mobileWindowRecord(newer + 1);
+    mobileWindowRecord(0);
+    mobileWindowRecord(newer + 2);
+    record_present_time(newer + 1, 30);
+    record_present_time(newer + 2, 31);
+    record_present_time(newer + 1 - PRING, 55);
+    expect(mtl_presented_time(1)==30 && !mtl_presented_time(2) &&
+           mtl_presented_time(3)==31, "restart or background skewed presentation timings");
+#endif
 }
 static void check_late_present(void) {
     g_pq_in = 1;
@@ -112,7 +132,13 @@ int main(void){@autoreleasepool{
     }
     g_dm_present_link=1;link_sync();cadence(60);
     for(int i=0;i<1000;i++){
-        fakeFG=2;link_sync();expect(g_dm_present_link==2,"lost FG request");cadence(120);
+        fakeFG=2;link_sync();cadence(120);
+#if PJDV_MOBILE_REQUESTS
+        expect(g_dm_present_link==1,"FG overrode the saved native preference");
+        fakeFG=0;link_sync();cadence(60);
+#else
+        expect(g_dm_present_link==2,"lost FG request");
+#endif
         fakeFG=1;link_sync();expect(g_dm_present_link==1,"lost FG request");cadence(60);
         fakeFG=0;fakeNative=30;link_sync();cadence(30);
         fakeNative=60;link_sync();cadence(60);

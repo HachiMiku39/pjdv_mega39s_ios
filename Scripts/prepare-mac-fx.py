@@ -1,4 +1,4 @@
-"""Assemble the Catalyst renderer without writing into the mounted SDK."""
+"""Assemble the Apple renderers without writing into the mounted SDK."""
 from pathlib import Path
 import os
 import subprocess
@@ -9,22 +9,26 @@ changes = Path(os.environ["SRCROOT"]) / "Sources/MacRenderer"
 out = Path(os.environ["DERIVED_FILE_DIR"])
 out.mkdir(parents=True, exist_ok=True)
 
-# Keep the three translation-unit fragments in sync. Apply all patches
+# Keep the translation-unit fragments in sync. Apply all patches
 # successfully in isolation before publishing anything to DerivedSources.
 parts = (
     ("pjdv_game_fg.inc", "MacGameFG"),
     ("chart120/replay_geometry.inc", "MacReplay"),
     ("nvn_mtl.m", "MacNVN"),
+    ("nvn_mtl.m", "MobileNVN"),
 )
 with tempfile.TemporaryDirectory(dir=out) as tmp:
     for original, name in parts:
         dest = Path(tmp) / f"PJDV{name}.inc"
-        if os.getenv("EFFECTIVE_PLATFORM_NAME") == "-maccatalyst":
+        mobile = name.startswith("Mobile")
+        platform = "-iphoneos" if mobile else "-maccatalyst"
+        folder = changes.parent / "MobileRenderer" if mobile else changes
+        if os.getenv("EFFECTIVE_PLATFORM_NAME") == platform:
             dest.write_bytes((source / original).read_bytes())
             subprocess.run(["/usr/bin/patch", "-s", "-F", "0", "-f", str(dest),
-                            str(changes / f"{name}.patch")], cwd=tmp, check=True)
+                            str(folder / f"{name}.patch")], cwd=tmp, check=True)
         else:
-            dest.write_text("/* Non-Catalyst builds compile the original renderer. */\n")
+            dest.write_text("/* Unused on this platform. */\n")
     for _, name in parts:
         dest = Path(tmp) / f"PJDV{name}.inc"
         target = out / dest.name

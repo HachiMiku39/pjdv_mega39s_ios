@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mac only. Apply a bounded fill to the two known non-NPR skin shaders.
+"""Catalyst and physical iOS devices. Apply a bounded fill to the two known non-NPR skin shaders.
 
 Run after copying into the app bundle, never on the shared renderer cache.
 The .metallib files in this chain are Metal source, compiled on the device.

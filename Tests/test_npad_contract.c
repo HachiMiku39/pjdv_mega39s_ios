@@ -2,6 +2,13 @@
 #define PJDV_HID_SOURCE "../Runtime/dm/host/hle_hid.c"
 #endif
 #include PJDV_HID_SOURCE
+// Normal play only. Tests/SongBenchmark/guest-input-test.c links the full
+// benchmark controller and verifies exclusive input and the hand-off.
+int pjdv_bench_active(void) { return 0; }
+int pjdv_bench_owns_session(void) { return 0; }
+uint64_t dm_nvn_frame_count(void) { abort(); }
+uint64_t pjdv_bench_pad(uint64_t frame) { (void)frame; abort(); }
+void dm_touch_reset(void) { abort(); }
 static int mode;
 module_t *module_of(const void *p){(void)p;return NULL;}
 void pjdv_host_vibration_send(int32_t side,float low,float low_hz,float high,float high_hz){(void)side;(void)low;(void)low_hz;(void)high;(void)high_hz;}

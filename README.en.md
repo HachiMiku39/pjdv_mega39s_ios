@@ -14,6 +14,18 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 
 **Selected an XCI in LiveContainer, but PJDV can’t read it?** A player resolved this by installing PJDV directly on their device. First back up any saves you want to keep from LiveContainer. Download the original IPA from this project’s GitHub Releases, then sign and install it directly on your iPhone or iPad, for example with AltStore Classic. Open the newly installed **PJDV M39** from the Home Screen, go to **Game resources**, and select `prod.keys` and the same XCI again.
 
+## 0.3.0b6 · iOS and iPadOS rendering and concurrency fixes
+
+- Prewarm 39 Metal pipelines in the background, reuse identical shader constants and skip depth and stencil attachments only when the entire pass can omit both. Two character material variants now get fill lighting that preserves highlights.
+- Fix five data races involving GPU completion, display timing, warm-up settings, submission thread identity and presentation counts. Reject stale requests after suspension and preserve the native frame-rate preference when switching frame generation.
+- Map presentation timestamps to the current session and prevent late GPU callbacks from overwriting newer timing data.
+
+**Validation**　Before the concurrency fixes, an M4 iPad completed Ghost Rule EXTREME twice at 720p with MetalFX output at 1080p. Presented FPS averaged 59.66 and 59.46. The final IPA passed the build and focused concurrency checks. A full-song device rerun is pending. Improved frame pacing has not been established.
+
+**Installation**　Back up saves, sign the IPA with the same team and application ID, and install over the existing app. Mac retains the b5 rendering behavior. Mac b5 users can install the signed delta through the updater. The full DMG is also available. Packages exclude XCI files, keys, the game resource library and personal saves.
+
+[Download 0.3.0b6](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b6)
+
 ## 0.3.0b5 · Mac graphics and character lighting
 
 In the Mac launcher, open **Quality → PC graphics (experimental)** and select **Future Tone · 900p → 1080p MetalFX**. On supported displays and hardware, choose a mode under **900p upscaling**. The selection takes effect the next time you start the game.
