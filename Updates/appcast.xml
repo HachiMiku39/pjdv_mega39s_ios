@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases</link>
     <description>PJDV M39 macOS updates</description>
     <item>
-      <title>PJDV M39 0.3.0b5</title>
-      <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b5</link>
-      <pubDate>Mon, 14 Dec 2026 16:14:53 GMT</pubDate>
-      <sparkle:version>5</sparkle:version>
-      <sparkle:shortVersionString>0.3.0b5</sparkle:shortVersionString>
+      <title>PJDV M39 0.3.0b6</title>
+      <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b6</link>
+      <pubDate>Tue, 15 Dec 2026 13:49:18 GMT</pubDate>
+      <sparkle:version>6</sparkle:version>
+      <sparkle:shortVersionString>0.3.0b6</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b5/PJDVM39-0.3.0b5-macOS.dmg" length="93609776" type="application/octet-stream" sparkle:edSignature="hTzthuJadgMQkxccIlwQ2WsTqdhARG9SjGh1kRa9SkjvhXUGSmXbPtLZX+LDLRfAfhjHmAX92QuuEtWxqEEaAA=="></enclosure>
+      <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b6/PJDVM39-0.3.0b6-macOS.dmg" length="92962885" type="application/octet-stream" sparkle:edSignature="kEtlqxDcAMaDigjnPgNjex1HHTViY5gTmiOKELXUEzUN+w2nXzqqUmyDCzBV6rq254qdQMCJy96yPsQXckwyAA=="></enclosure>
       <sparkle:deltas>
-        <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b5/PJDVM39-0.3.0b5-macOS-from-build4.delta" length="534816" type="application/octet-stream" sparkle:edSignature="B9vyd/RXnSJQ8EZL2vLsiix6mq2CGlzymRpufNTGymOSiHuyWiiIc6uluNzR1P6tJdxOJBC1j1ZoKOeP3d2YCg==" sparkle:deltaFrom="4"></enclosure>
+        <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b6/PJDVM39-0.3.0b6-macOS-from-build5.delta" length="30278" type="application/octet-stream" sparkle:edSignature="zNJ4tYfSF+j/99+62wJAUb8+9ZzMVgHXUcah6Pq/Lg7GueWepQSSjE7YTiX1356ELLYc7FZLPljz4Val+9UvCA==" sparkle:deltaFrom="5"></enclosure>
       </sparkle:deltas>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: awzGkfQzY36ipk2sghmMe5q4uFEILHHW7jz6EER3rcX+dkG6Qr+4ceSGbNJrgCP5pQIT4T+KUf+z3y4oExgPCg==
-length: 1646
+edSignature: 15nbtwMBG5+5sHJEwl4DcDTPOydU+1a2+p2mWh7NinS55ofRYKzgeQlilHoucDjUPfxKMyoBa4fYW7Pgu8UUDw==
+length: 1645
 -->
