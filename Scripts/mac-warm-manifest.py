@@ -9,7 +9,10 @@ import tempfile
 def generate(source: Path, output: Path, mobile=False):
     seen = set()
     assets = {}
-    for name in ("MacPipelineWarm.tsv", "MacSongWarm.tsv"):
+    manifests = ("MacPipelineWarm.tsv", "MacSongWarm.tsv")
+    if not mobile:
+        manifests += ("MacRhythmWarm.tsv",)
+    for name in manifests:
         rows = (source / name).read_bytes().splitlines()
         if not 0 < len(rows) <= 32:
             raise ValueError(f"Bad row count for {name}")
@@ -28,7 +31,7 @@ def generate(source: Path, output: Path, mobile=False):
         elif name == "MacPipelineWarm.tsv":
             assets[name] = rows
         else:
-            assets["pso_manifest.tsv"] = extra
+            assets.setdefault("pso_manifest.tsv", []).extend(extra)
     for name, rows in assets.items():
         with tempfile.TemporaryDirectory(dir=output) as temp:
             f = Path(temp) / name

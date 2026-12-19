@@ -30,6 +30,14 @@ struct GameGraphicsPreferences {
         nonmutating set { defaults.set(newValue, forKey: "gameSpatialUpscaling") }
     }
 
+    #if targetEnvironment(macCatalyst) || os(macOS)
+    // Independent of the window-size preset. Older 2160p windows never opt in.
+    var macUHD: Bool {
+        get { defaults.bool(forKey: "macExperimentalUHDOutput") }
+        nonmutating set { defaults.set(newValue, forKey: "macExperimentalUHDOutput") }
+    }
+    #endif
+
     var highRefreshChart: Bool {
         get { defaults.bool(forKey: "gameHighRefreshChart") }
         nonmutating set { defaults.set(newValue, forKey: "gameHighRefreshChart") }
@@ -113,6 +121,16 @@ struct GameDisplayPolicy {
     static func contentSize(fullHD: Bool, metalFX: Bool) -> CGSize {
         fullHD || metalFX ? CGSize(width: 1920, height: 1080) : CGSize(width: 1280, height: 720)
     }
+    #if targetEnvironment(macCatalyst) || os(macOS)
+    // Start with a single 2x Spatial pass. Leave the game's 3D, depth, chart
+    // and interpolation surfaces at 1080p. Avoid upscaling an already scaled PV.
+    static let macUHDSize = CGSize(width: 3840, height: 2160)
+    static func allowsMacUHD(panel: CGSize, internalHeight: Int, supportedFX: Bool,
+                             lowPower: Bool, hdr: Bool, benchmark: Bool) -> Bool {
+        internalHeight == 1080 && supportedFX && !lowPower && !hdr && !benchmark &&
+            fitOutput(macUHDSize, within: panel) == macUHDSize
+    }
+    #endif
     static func fitOutput(_ requested: CGSize, within panel: CGSize) -> CGSize {
         // A detached or reconfiguring display does not yet have a usable limit.
         let placeholder = CGSize(width: 1, height: 1)

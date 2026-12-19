@@ -1,0 +1,11 @@
+--- pjdv_controller_glyphs.inc
++++ pjdv_controller_glyphs.inc
+@@ -19,5 +19,7 @@
+     NSDictionary *doc=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:url]?:[NSData data] options:0 error:nil];
+     NSArray *glyphs = [doc[@"version"] intValue] == 1 ? doc[@"atlases"] : nil;
+-    g_pjdv_glyph_recipes = [(glyphs ?: @[]) arrayByAddingObjectsFromArray:pjdv_localized_chart_atlases()];
++    g_pjdv_glyph_recipes = [(glyphs ?: @[]) arrayByAddingObjectsFromArray:[pjdv_localized_chart_atlases() arrayByAddingObject:
++        @{@"width":@32,@"height":@128,@"format":@75,@"sample":@"5d3874bdef3e9033",
++          @"sha256":@"b8d3c4beaf5ba67688a51bd4563b5f03e140531d348c6537470a915316db3637",@"chartOnly":@YES}]];
+     g_pjdv_chart_serials = [NSMutableDictionary dictionary];
+     g_pjdv_glyph_serials=[NSMutableDictionary dictionary];g_pjdv_glyph_crops=[NSMutableDictionary dictionary];

@@ -176,3 +176,25 @@ check(GameDisplayPolicy.fitOutput(CGSize(width: 6720, height: 3780), within: pan
 check(GameDisplayPolicy.fitOutput(fullHD, within: panel4K) == fullHD, "Default output changed on the 4K panel")
 check(GameDisplayPolicy.fitOutput(qhd, within: .zero) == CGSize(width: 1, height: 1), "Detached panel has no safe output dimensions")
 print("Physical screen ceiling, Retina scaling, rotation and monitor transitions: PASS")
+
+#if os(macOS) || targetEnvironment(macCatalyst)
+let uhd = GameDisplayPolicy.macUHDSize
+check(uhd == CGSize(width: 3840, height: 2160), "4K output must be UHD, not DCI")
+let macOptions = GameGraphicsPreferences(defaults: preferences, conservative: false)
+check(!macOptions.macUHD, "A preexisting preference enabled UHD")
+macOptions.macUHD = true
+check(GameGraphicsPreferences(defaults: preferences, conservative: false).macUHD, "Lost UHD preference")
+for panel in [uhd, CGSize(width: 3840, height: 2400), CGSize(width: 5120, height: 2880),
+              CGSize(width: 3840, height: 1600), CGSize(width: 3456, height: 2234),
+              CGSize.zero, CGSize(width: CGFloat.nan, height: 2160)] {
+    for height in [0, 720, 900, 1080] {
+        for flags in 0..<16 {
+            let allowed = GameDisplayPolicy.allowsMacUHD(panel: panel, internalHeight: height,
+                supportedFX: flags & 1 != 0, lowPower: flags & 2 != 0, hdr: flags & 4 != 0, benchmark: flags & 8 != 0)
+            let expected = flags == 1 && height == 1080 && panel.width >= 3840 && panel.height >= 2160
+            check(allowed == expected, "Wrong UHD gate on \(panel), \(height)p flags=\(flags)")
+        }
+    }
+}
+print("Mac UHD opt-in, panel, source, FX, power, HDR and benchmark gates: PASS")
+#endif

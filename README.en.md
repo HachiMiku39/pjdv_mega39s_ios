@@ -14,6 +14,20 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 
 **Selected an XCI in LiveContainer, but PJDV can’t read it?** A player resolved this by installing PJDV directly on their device. First back up any saves you want to keep from LiveContainer. Download the original IPA from this project’s GitHub Releases, then sign and install it directly on your iPhone or iPad, for example with AltStore Classic. Open the newly installed **PJDV M39** from the Home Screen, go to **Game resources**, and select `prod.keys` and the same XCI again.
 
+## 0.3.0b7 · Mac 4K output and high-refresh rhythm UI
+
+- **4K Output (Experimental)**　On a supported Mac with a 4K display, select internal 1080p and SDR, disable Low Power Mode, then turn on 4K Output in the experimental settings. MetalFX Spatial scales 1920×1080 to 3840×2160. The window size is a separate setting.
+- **120 Hz notes and UI (Experimental)**　On a 120 Hz display, flying notes, target rings and timing hands can update between main frames. The song clock and judgment timing stay unchanged. Static screens and sections without moving notes do not generate duplicate frames.
+- **Rendering and loading**　Reduced trails along moving edges and added three pipelines to warm-up. The lightweight presets offer original resolution or 720p and can restore your previous settings.
+- **iPhone and iPad**　Choose original resolution or internal 720p. MetalFX Spatial scales up to 1920×1080. This build adds the iPhone ProMotion declaration. On a 120 Hz display, enable the experimental 120 Hz notes and UI option in the launcher graphics menu. Use native 60 FPS and SDR with Low Power Mode off. Full-frame interpolation stops during rhythm gameplay. Low Power Mode suspends the extra note updates.
+- **Mod manager**　Fixed a background download-list refresh that kept the closed screen in memory on both platforms.
+
+In a full foreground Ghost Rule EXTREME AutoPlay run on M3 Max at internal 1080p and 4K output with full-frame interpolation off, main frames were produced at 60.00 FPS. Actual presentation including note updates rose from 102.35 to **111.09 FPS**. Intervals over 20 ms fell from 771 to 394, while the worst interval grew from 30.40 to 37.49 ms. Sustained 120 FPS remains a target. Some scenes still draw fewer than 60 distinct 3D frames per second.
+
+On a physical M4 iPad Pro, Ghost Rule EXTREME completed with 715 COOL, PERFECT and 101.21%. With MetalFX scaling 720p to 1080p and high-refresh notes enabled, 18 in-song display readings ranged from 60.0 to 90.5 FPS, with a median of 78.1 FPS. These are samples, not a full-song average.
+
+[Download 0.3.0b7](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b7) · [Test notes](Reports/RELEASE-0.3.0b7.md)
+
 ## 0.3.0b6 · iOS and iPadOS rendering and concurrency fixes
 
 - Prewarm 39 Metal pipelines in the background, reuse identical shader constants and skip depth and stencil attachments only when the entire pass can omit both. Two character material variants now get fill lighting that preserves highlights.
@@ -72,7 +86,7 @@ Both devices ran the EXTREME chart from the Japanese 1.0.9 game in the foregroun
 
 ## 0.2.3 · build 9
 
-**Graphics and frame pacing.** iPhone and iPad offer the original scene resolution or internal 720p. Mac also offers internal 1080p. Game output tops out at 1080p. The Mac window can independently use 720p, 1080p, 1440p, 2160p or Match Display. Enable MetalFX, PV frame interpolation and 120 Hz notes and UI under Experiments.
+**Graphics and frame pacing.** iPhone and iPad offer the original scene resolution or internal 720p. Mac also offers internal 1080p. iPhone and iPad output is capped at 1080p. Compatible Macs can opt in to experimental 4K output. The Mac window can independently use 720p, 1080p, 1440p, 2160p or Match Display. Enable MetalFX, PV frame interpolation and 120 Hz notes and UI under Experiments.
 
 On the same 84-second stretch of Ghost Rule EXTREME, the M3 Max rendered the stage at 59.84 FPS at 720p and 59.69 FPS at 1080p. With high-refresh notes on, the OS presented 111.27 and 111.14 FPS respectively. Character, stage, depth and antialiasing passes were verified at 1920×1080. [Image comparison](Reports/0.2.3/character-720-vs-1080.png) · [Measurements and limitations](Reports/RELEASE-0.2.3.md#english)
 

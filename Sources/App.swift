@@ -134,7 +134,6 @@ private enum HostHardware {
         else { gpu = L("系统未提供") }
         return "SoC: \(soc)\nCPU: \(ProcessInfo.processInfo.processorCount) cores · GPU: \(gpu) cores\nRAM total: \(String(format: "%.1f GiB", Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824))"
     }()
-    static func maximumRefresh(fallback: Int) -> Int { max(fallback, mac["maximumRefresh"]?.intValue ?? 0) }
 }
 
 @_silgen_name("pjdv_set_native_fps") private func setNativeFPS(_ value: Int32)
@@ -383,8 +382,10 @@ final class LabController: UIViewController {
         #if targetEnvironment(simulator)
         return false
         #else
+        // Never promote a 60 Hz external display using a cached built-in panel.
+        let hz = menuPanel == nil ? GameOutputDisplay(for: view).maximumRefresh : chartDisplayHz
         return GameFrameGenerationPolicy.permits120(hardware: DeviceGraphicsProfile.policy, phone: isPhone,
-            maximumRefresh: HostHardware.maximumRefresh(fallback: (view.window?.screen ?? UIScreen.main).maximumFramesPerSecond),
+            maximumRefresh: hz,
             lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         #endif
     }
@@ -899,8 +900,26 @@ final class LabController: UIViewController {
         updatePadVisibility()
     }
 
+    #if targetEnvironment(macCatalyst)
+    private func permitsUHD(on panel: CGSize) -> Bool {
+        GameDisplayPolicy.allowsMacUHD(panel: panel, internalHeight: sceneMode.rawValue,
+            supportedFX: supportsMetalFX && !graphicsPreferences.conservative,
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            hdr: hdrEnabled && supportsHDR, benchmark: songTest)
+    }
+    #endif
+
+    private func outputSize(on panel: CGSize) -> CGSize {
+        #if targetEnvironment(macCatalyst)
+        if graphicsPreferences.macUHD && spatialEnabled && permitsUHD(on: panel) {
+            return GameDisplayPolicy.macUHDSize
+        }
+        #endif
+        return GameDisplayPolicy.contentSize(fullHD: sceneMode.rawValue >= 900, metalFX: spatialEnabled)
+    }
+
     private func updateDrawable(_ canvas: MTKView, display: GameOutputDisplay) {
-        let requested = GameDisplayPolicy.contentSize(fullHD: sceneMode.rawValue >= 900, metalFX: spatialEnabled)
+        let requested = outputSize(on: display.panel)
         let pixels = display.apply(requested, to: canvas)
         limitedOutput = pixels == requested ? nil : pixels
     }
@@ -942,11 +961,15 @@ final class LabController: UIViewController {
             if #available(iOS 16.0, macCatalyst 16.0, *) { layer.wantsExtendedDynamicRangeContent = edr }
         }
         setHDRMode(edr ? 1 : 0, currentEDRHeadroom)
-        canvas.preferredFramesPerSecond = gameFGMode() == 2 ? 120 : gameFGMode() == 1 ? 60 : Int(nativeFPS())
         let display = GameOutputDisplay(for: canvas)
         menuPanel = display.panel
         chartDisplayHz = display.maximumRefresh
         chartMenuLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        // Apply demotions before selecting the display cadence, not during HUD refresh.
+        if requestedInterpolation == 2 && !supportsGame120 { selectInterpolation(0); setNativeFPS(60) }
+        if nativeFPS() == 120 && !supportsNative120 { setNativeFPS(60) }
+        if chartDisplayHz < 120 || chartMenuLowPower { requestNoteUI(0) }
+        canvas.preferredFramesPerSecond = gameFGMode() == 2 ? 120 : gameFGMode() == 1 ? 60 : Int(nativeFPS())
         updateDrawable(canvas, display: display)
         setUpscaleMode(spatialEnabled ? 1 : 0)
         updateOutputLabel()
@@ -972,7 +995,12 @@ final class LabController: UIViewController {
         }
         let nativeRates = [rateAction(3, "原生 30 FPS（实验）"), rateAction(0, "原生 60 FPS"),
                            rateAction(4, "原生 120 FPS（实验，时序待验证）", available: supportsNative120)]
-        let experimentalOptions = GameExperimentMenu.options(preferences: graphicsPreferences, supportsFX: supportsMetalFX,
+        #if targetEnvironment(macCatalyst)
+        let allowUHD = permitsUHD(on: display.panel)
+        #else
+        let allowUHD = false
+        #endif
+        let experimentalOptions = GameExperimentMenu.options(preferences: graphicsPreferences, supportsFX: supportsMetalFX, allowUHD: allowUHD,
             supports120: supportsGame120, chartHz: chartDisplayHz, activeInterpolation: requestedInterpolation,
             onUpscale: { [weak self] in self?.applyOutputMode() },
             onChart: { [weak self] enabled in
@@ -1040,14 +1068,16 @@ final class LabController: UIViewController {
 
     private func updateOutputLabel() {
         if songTest { outputToggle.setTitle(L("性能测试"), for: .normal); return }
-        // The OS can cap ProMotion during low power or after a display change.
-        // Return to source60/display60 instead of silently running source30.
-        if requestedInterpolation == 2 && !supportsGame120 { selectInterpolation(0); setNativeFPS(60) }
-        if nativeFPS() == 120 && !supportsNative120 { setNativeFPS(60) }
         let label: String
-        let target = GameDisplayPolicy.contentSize(fullHD: sceneMode.rawValue >= 900, metalFX: spatialEnabled)
+        let target = outputSize(on: menuPanel ?? .zero)
         let name = "\(Int(target.height))p"
-        if spatialEnabled && sceneMode != .fullHD {
+        if target.height == 2160 {
+            switch upscaleStatus() {
+            case 1: label = "1080p → 2160p · MetalFX Spatial"
+            case 2, 3, 4: label = "1080p → 2160p · " + L("普通放大")
+            default: label = "1080p → 2160p · " + L("MetalFX 准备中")
+            }
+        } else if spatialEnabled && sceneMode != .fullHD {
             #if targetEnvironment(macCatalyst)
             let composited = macSceneStatus()
             let status = composited != 0 ? composited : upscaleStatus()
@@ -1181,7 +1211,7 @@ private enum GameRenderProfile {
     @MainActor static var characterStyle: CharacterMaterialStyle {
         supportsCharacterStyle ? CharacterMaterialStyle.selected() : .original
     }
-    private static var preferenceKey: String { DeviceGraphicsProfile.policy.conservative ? "entryHighRenderQuality" : "highRenderQuality" }
+    fileprivate static var preferenceKey: String { DeviceGraphicsProfile.policy.conservative ? "entryHighRenderQuality" : "highRenderQuality" }
     // Snapshot the process launch override before writing this session's mode.
     private static let initialDocked = ProcessInfo.processInfo.environment["PJDV_GAME_DOCKED"] == "1"
     static let internalResolution: InternalSceneResolution = {
@@ -1226,13 +1256,16 @@ private enum GameRenderProfile {
 
 @MainActor
 private enum GameExperimentMenu {
-    static func options(preferences: GameGraphicsPreferences, supportsFX: Bool, supports120: Bool, chartHz: Int,
+    static func options(preferences: GameGraphicsPreferences, supportsFX: Bool, allowUHD: Bool, supports120: Bool, chartHz: Int,
                         activeInterpolation: Int32, onUpscale: @escaping () -> Void,
                         onChart: @escaping (Bool) -> Void,
                         onInterpolation: @escaping (Int32) -> Void) -> [UIMenuElement] {
         let spatial = UIAction(title: L("MetalFX 空间超分"), identifier: UIAction.Identifier("graphics.spatial"),
                                attributes: supportsFX ? [] : .disabled, state: supportsFX && preferences.metalFX ? .on : .off) { _ in
             preferences.metalFX.toggle()
+            #if targetEnvironment(macCatalyst)
+            if !preferences.metalFX { preferences.macUHD = false }
+            #endif
             onUpscale()
         }
         let modes: [(Int32, String)] = [(0, "关闭插帧"), (1, "PV 30→60 插帧 · 打歌原生 60（实验）"),
@@ -1245,6 +1278,27 @@ private enum GameExperimentMenu {
             }
         }
         var items: [UIMenuElement] = [spatial, UIMenu(title: L("帧插值"), children: rates)]
+        #if targetEnvironment(macCatalyst)
+        let uhdTitle = SessionText.pick("4K 输出 · 1080p → 2160p（实验）", "4K 輸出 · 1080p → 2160p（實驗）",
+            "4K Output · 1080p → 2160p (Experimental)", "4K 出力 · 1080p → 2160p（実験）", "4K 출력 · 1080p → 2160p (실험)")
+        let uhd = UIAction(title: uhdTitle, identifier: .init("graphics.macUHD"),
+            attributes: allowUHD || preferences.macUHD ? [] : .disabled,
+            state: preferences.macUHD ? (allowUHD && preferences.metalFX ? .on : .mixed) : .off) { _ in
+            let enable = !preferences.macUHD
+            if enable && !allowUHD { return }
+            if enable { preferences.metalFX = true }
+            preferences.macUHD = enable
+            onUpscale()
+        }
+        if #available(macCatalyst 16.0, *), !allowUHD {
+            uhd.subtitle = SessionText.pick("需 M3 级 GPU、4K 屏幕、内部 1080p、SDR 及正常供电模式",
+                "需 M3 級 GPU、4K 螢幕、內部 1080p、SDR 及正常供電模式",
+                "Requires an M3-class GPU, 4K display, internal 1080p, SDR and Low Power Mode off",
+                "M3相当のGPU、4K画面、内部1080p、SDR、低電力モードオフが必要です",
+                "M3급 GPU, 4K 화면, 내부 1080p, SDR 및 저전력 모드 끄기 필요")
+        }
+        items.insert(uhd, at: 1)
+        #endif
         if hasNoteUIBackend() != 0 && chartHz >= 120 {
             let permitted = GameFrameGenerationPolicy.permitsHighRefreshChart(maximumRefresh: chartHz,
                 lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
@@ -1565,15 +1619,23 @@ final class HostLaunchController: UIViewController {
     private func updateExperimentMenu() {
         let preferences = GameGraphicsPreferences(defaults: .standard, conservative: DeviceGraphicsProfile.policy.conservative)
         let canScale = MTLCreateSystemDefaultDevice().map { metalFXSupported(Unmanaged.passUnretained($0 as AnyObject).toOpaque()) != 0 } ?? false
+        let display = GameOutputDisplay(for: view)
+        #if targetEnvironment(macCatalyst)
+        let scene = GameRenderProfile.internalResolution.effective(upTo: GameRenderProfile.maximum(for: view))
+        let allowUHD = GameDisplayPolicy.allowsMacUHD(panel: display.panel, internalHeight: scene.rawValue,
+            supportedFX: canScale && !preferences.conservative, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            hdr: UserDefaults.standard.bool(forKey: "gameHDREnabled"), benchmark: false)
+        #else
+        let allowUHD = false
+        #endif
         #if targetEnvironment(simulator)
         let canInterpolate120 = false
         #else
-        let screen = view.window?.windowScene?.screen ?? UIScreen.main
         let canInterpolate120 = GameFrameGenerationPolicy.permits120(hardware: DeviceGraphicsProfile.policy,
-            phone: UIDevice.current.userInterfaceIdiom == .phone, maximumRefresh: HostHardware.maximumRefresh(fallback: screen.maximumFramesPerSecond),
+            phone: UIDevice.current.userInterfaceIdiom == .phone, maximumRefresh: display.maximumRefresh,
             lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         #endif
-        let options = GameExperimentMenu.options(preferences: preferences, supportsFX: canScale, supports120: canInterpolate120, chartHz: GameOutputDisplay(for: view).maximumRefresh,
+        let options = GameExperimentMenu.options(preferences: preferences, supportsFX: canScale, allowUHD: allowUHD, supports120: canInterpolate120, chartHz: display.maximumRefresh,
             activeInterpolation: preferences.interpolation == 2 && !canInterpolate120 ? 0 : preferences.interpolation,
             onUpscale: { [weak self] in self?.updateExperimentMenu() },
             onChart: { [weak self] enabled in
@@ -1635,8 +1697,8 @@ final class HostLaunchController: UIViewController {
                 #if targetEnvironment(macCatalyst)
                 if mode == .balanced {
                     UserDefaults.standard.set(true, forKey: "gameSpatialUpscaling")
-                    self?.updateExperimentMenu()
                 }
+                self?.updateExperimentMenu()
                 #endif
                 self?.updateQualityMenu()
             }
@@ -1656,6 +1718,9 @@ final class HostLaunchController: UIViewController {
         }
         #if targetEnvironment(macCatalyst)
         sections.insert(macPCMenu(limit: limit), at: 0)
+        if resolution.testOverride == nil {
+            sections.insert(macLightweightMenu(limit: limit), at: 1)
+        }
         #endif
         quality.menu = UIMenu(children: sections)
     }
@@ -1759,6 +1824,33 @@ final class HostLaunchController: UIViewController {
 // Follow the game language; do not use the Mac's language for a Chinese game.
 #if targetEnvironment(macCatalyst)
 extension HostLaunchController: UIDocumentPickerDelegate {
+    private func macLightweightMenu(limit: InternalSceneResolution.Mode) -> UIMenu {
+        let preset = MacLightweightGraphics(defaults: .standard, qualityKey: GameRenderProfile.preferenceKey,
+                                            stageKey: MacStageHD.preference)
+        var items: [UIMenuElement] = [InternalSceneResolution.Mode.original, .hd].filter { $0 <= limit }.map { mode in
+            let label = mode == .original ? SessionText.originalSceneResolution : SessionText.internal720
+            return UIAction(title: label, identifier: .init("launcher.mac.light.\(mode.rawValue)")) { [weak self] _ in
+                guard let self else { return }
+                preset.apply(mode, maximum: GameRenderProfile.maximum(for: self.view))
+                self.updateExperimentMenu()
+                self.updateQualityMenu()
+            }
+        }
+        if preset.canRestore {
+            let restore = SessionText.pick("恢复之前的画质", "恢復之前的畫質", "Restore Previous Graphics",
+                                           "以前の画質設定に戻す", "이전 그래픽 설정 복원")
+            items.append(UIAction(title: restore, image: UIImage(systemName: "arrow.uturn.backward"),
+                                  identifier: .init("launcher.mac.light.restore")) { [weak self] _ in
+                preset.restore()
+                self?.updateExperimentMenu()
+                self?.updateQualityMenu()
+            })
+        }
+        return UIMenu(title: SessionText.pick("轻量画质（移动端）", "輕量畫質（行動版）", "Lightweight Graphics (Mobile)",
+                                               "軽量画質（モバイル）", "저부하 그래픽 (모바일)"),
+                      image: UIImage(systemName: "iphone"), children: items)
+    }
+
     private func macPCMenu(limit: InternalSceneResolution.Mode) -> UIMenu {
         let selection = MacStageHD.Selection()
         let tier = limit == .original ? L("原分辨率") : "\(limit.rawValue)p"
@@ -1773,6 +1865,7 @@ extension HostLaunchController: UIDocumentPickerDelegate {
             }
             UserDefaults.standard.set(selection.configured, forKey: MacStageHD.preference)
             self.updateQualityMenu()
+            self.updateExperimentMenu()
         }
         let stage = UIAction(title: SessionText.pick("高清舞台 · ゴーストルール", "高畫質舞台 · ゴーストルール",
             "HD stage · Ghost Rule", "HD ステージ · ゴーストルール", "HD 스테이지 · 고스트 룰"),

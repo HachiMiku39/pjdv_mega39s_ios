@@ -39,7 +39,7 @@ final class ModDownloadFilesController: UITableViewController {
         let request = UUID()
         refreshID = request
         let root = ResourceLibrary.appDataRoot
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try ModInbox.downloads(under: root) }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.refreshID == request else { return }

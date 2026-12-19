@@ -16,6 +16,8 @@ if len(sys.argv)>1:
  cases.append(('original',original[:original.index('// 进后台前（mtl_drain）')]))
 if 'mobileWindowRecord' in fixed:
  fixed='#define PJDV_MOBILE_REQUESTS 1\n'+fixed
+if 'macNativeHz' in fixed:
+ fixed='#define PJDV_MAC_REQUESTS 1\n'+fixed
 cases.append(('fixed',fixed))
 for name,text in cases:
  case=output/name;case.mkdir()

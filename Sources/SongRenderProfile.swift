@@ -4,7 +4,7 @@ import CryptoKit
 enum CharacterMaterialStyle: String, CaseIterable {
     case original, pc
 
-    private static let preference = "characterMaterialStyle"
+    fileprivate static let preference = "characterMaterialStyle"
     static func selected(in defaults: UserDefaults = .standard) -> Self {
         defaults.string(forKey: preference).flatMap(Self.init(rawValue:)) ?? .original
     }
@@ -78,7 +78,7 @@ struct InternalSceneResolution {
     }
 
     static let environmentKey = "PJDV_INTERNAL_HEIGHT"
-    private static let preferenceKey = "experimentalInternalHeight"
+    fileprivate static let preferenceKey = "experimentalInternalHeight"
     private let defaults: UserDefaults
     private let hardwareMaximum: Mode
     private let defaultMode: Mode
@@ -131,6 +131,53 @@ struct InternalSceneResolution {
         return min(hardwareMaximum, .hd)
     }
 }
+
+#if targetEnvironment(macCatalyst) || os(macOS)
+/// Explicit Mac launcher actions only. Preserve missing keys so automatic
+/// quality and older installations' output preferences survive a round trip.
+struct MacLightweightGraphics {
+    let defaults: UserDefaults
+    let qualityKey: String
+    let stageKey: String
+    private var snapshotKey: String { "macLightweight.previous.v1." + qualityKey }
+
+    private var common: [String: Any] {
+        [qualityKey: false, CharacterMaterialStyle.preference: CharacterMaterialStyle.original.rawValue,
+         stageKey: false, "gameSpatialUpscaling": false, "macExperimentalUHDOutput": false,
+         "macSceneAlgorithm": 0, "gamePVInterpolation": 0, "gameHighRefreshChart": false,
+         "gameHDREnabled": false, "rtStageShadowEnabled": false]
+    }
+    private var keys: [String] { Array(common.keys) + [InternalSceneResolution.preferenceKey] }
+    var canRestore: Bool { defaults.dictionary(forKey: snapshotKey) != nil }
+
+    private func values(_ keys: [String]) -> [String: Any] {
+        var result: [String: Any] = [:]
+        for key in keys { result[key] = defaults.object(forKey: key) }
+        return result
+    }
+
+    func apply(_ mode: InternalSceneResolution.Mode, maximum: InternalSceneResolution.Mode) {
+        guard (mode == .original || mode == .hd), mode <= maximum else { return }
+        let current = defaults.object(forKey: InternalSceneResolution.preferenceKey) as? Int
+        let switchingWithinPreset = (current == 0 || current == 720) &&
+            NSDictionary(dictionary: values(Array(common.keys))).isEqual(to: common)
+        if !canRestore || !switchingWithinPreset {
+            defaults.set(values(keys), forKey: snapshotKey)
+        }
+        for (key, value) in common { defaults.set(value, forKey: key) }
+        defaults.set(mode.rawValue, forKey: InternalSceneResolution.preferenceKey)
+    }
+
+    func restore() {
+        guard let saved = defaults.dictionary(forKey: snapshotKey) else { return }
+        for key in keys {
+            if let value = saved[key] { defaults.set(value, forKey: key) }
+            else { defaults.removeObject(forKey: key) }
+        }
+        defaults.removeObject(forKey: snapshotKey)
+    }
+}
+#endif
 
 enum SongRenderOverlay {
     static let weights = "rom_switch/rom/pv_weight_db.txt"

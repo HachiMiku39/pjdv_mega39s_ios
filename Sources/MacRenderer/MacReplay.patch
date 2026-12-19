@@ -1,6 +1,6 @@
 --- chart120/replay_geometry.inc
 +++ chart120/replay_geometry.inc
-@@ -1,6 +1,6 @@
+@@ -1,7 +1,13 @@
  // Local experimental Metal 3 renderer. Replays only measured full-screen composition programs.
 -#import "replay_geometry.h"
 -#include "chart_config.h"
@@ -9,22 +9,121 @@
 +#include "chart120/chart_config.h"
 +#include "chart120/pjdv_note_snapshot.h"
  extern int pjdv_note_snapshot_copy_for_frame(uint64_t,PJDVNoteSnapshot *) __attribute__((weak_import));
++#import "MacNoteScratch.h"
++#include "MacNoteCadence.h"
++#import "MacNoteComposition.h"
++#import "MacTargetHand.h"
++bool pjdv_note_resolve_quad(const PJDVNoteQuad *,double,float [2]);
++static bool macResolveNote(const PJDVNoteQuad *,double,float [2],const PJDVNoteSnapshot *);
  bool pjdv_ring_half(const PJDVNoteQuad *, double, float [4][2]);
-@@ -124,5 +124,5 @@
+ typedef id<MTLRenderCommandEncoder> PJEncoder;
+@@ -41,10 +47,11 @@
+     for(unsigned i=0;i<4;i++){pjImages[i].frame=0;pjImages[i].serial=0;pjImages[i].texture=nil;}
+     pthread_mutex_unlock(&pjReplayLock);
++    atomic_store(&pjNoteStepUS,0);
++    macNoteClear();
+ }
+ static BOOL pjStartCandidate;
+-static BOOL pjRecentNotes(uint64_t frame) {
+-    if(!pjdv_note_snapshot_copy_for_frame)return NO;
+-    PJDVNoteSnapshot s={0};
+-    return pjdv_note_snapshot_copy_for_frame(frame,&s) && s.sourceFrame==frame && !s.paused && s.count;
++static BOOL pjRecentNotes(uint64_t frame,PJDVNoteSnapshot *s) {
++    return frame && pjdv_note_snapshot_copy_for_frame && pjdv_note_snapshot_copy_for_frame(frame,s) &&
++        s->sourceFrame==frame && !s->paused && s->count && s->count<=64;
+ }
+ @interface PJReplayEncoder : NSObject {
+@@ -57,8 +64,11 @@
+     NSUInteger vOffset,vRange,scratchBytes;
+     BOOL activeNotes;
++    double visualStep;
+     uint64_t frame,serial,epoch;
+     unsigned draws,moved;
+     BOOL invalid,geometry;
+     PJDVNoteQuad quad;
++    PJDVNoteSnapshot notes;
++    PJMacNoteScratch *scratch;
+ }
+ @end
+@@ -68,5 +78,5 @@
+     id<MTLTexture> t=p->desc.colorAttachments[0].texture;
+     if(p->draws==0) {
+-        if(strcmp(fs,"a6425740fca44220_b") || vp.originX!=0 || vp.originY!=0 ||
++        if(macNoteScenePass(vs,fs)==PJMacSceneUnknown || vp.originX!=0 || vp.originY!=0 ||
+            vp.width!=t.width || vp.height!=t.height || sc.x || sc.y || sc.width!=t.width || sc.height!=t.height)
+             p->invalid=YES;
+@@ -124,5 +134,5 @@
          }
          FILE *f=fopen(file.fileSystemRepresentation,"a");
 -        if(f){fprintf(f,"{\"frame\":%llu,\"surface\":%llu,\"width\":%zu,\"height\":%zu,\"draws\":%u,\"movedQuads\":%u,\"differentPixels\":%zu,\"maxChannelError\":%d}\n",
 +        if(f){macWriteRecord(f,"{\"frame\":%llu,\"surface\":%llu,\"width\":%zu,\"height\":%zu,\"draws\":%u,\"movedQuads\":%u,\"differentPixels\":%zu,\"maxChannelError\":%d}\n",
                       (unsigned long long)frame,(unsigned long long)serial,(size_t)w,(size_t)h,draws,moved,(size_t)changed,maxDelta);fclose(f);}
      }];
-@@ -156,5 +156,5 @@
+@@ -156,5 +166,5 @@
          const MTLCounterResultTimestamp *v=data.bytes;uint64_t start=v[0].timestamp,end=v[3].timestamp;
          if(!start || start==MTLCounterErrorValue || end==MTLCounterErrorValue || end<start)return;
 -        FILE *fp=fopen(timing.fileSystemRepresentation,"a");if(fp){fprintf(fp,"%llu,%u,%u,%llu,%llu\n",(unsigned long long)frame,draws,moved,(unsigned long long)start,(unsigned long long)end);fclose(fp);}
 +        FILE *fp=fopen(timing.fileSystemRepresentation,"a");if(fp){macWriteRecord(fp,"%llu,%u,%u,%llu,%llu\n",(unsigned long long)frame,draws,moved,(unsigned long long)start,(unsigned long long)end);fclose(fp);}
      }];
  }
-@@ -216,6 +216,7 @@
+@@ -170,6 +180,10 @@
+ }
+ static void pjFinish(PJReplayEncoder *p){
+-    if(!p->activeNotes || p->invalid || p->draws<2 || (!p->moved&&!pjQAIdentity()))return;
++    if(p->epoch!=atomic_load(&pjEpoch) || !p->activeNotes || p->invalid || p->draws<2 || (!p->moved&&!pjQAIdentity()))return;
+     if(atomic_load(&pjInFlight)>=4)return; // One serialized renderer submit thread; GPU completions decrement.
++    // Never pool the displayed color texture. Its readers outlive replay completion.
++    if(!p->scratch)p->scratch=macNoteTake();
++    PJMacNoteScratch *storage=p->scratch;
++    if(!storage)return;
+     id<MTLTexture> src=p->desc.colorAttachments[0].texture;
+     id<MTLTexture> dst=pjNewTarget(p->cb.device,src,YES); if(!dst)return;
+@@ -180,14 +194,20 @@
+     d.colorAttachments[0].texture=dst; d.colorAttachments[0].loadAction=MTLLoadActionClear;
+     d.colorAttachments[0].storeAction=MTLStoreActionStore;
+-    // Full viewport, scissor and magnify shader are validated. Independent depth/stencil
++    // Full viewport, scissor and exact composition shader pair are validated. Independent depth/stencil
+     // attachments preserve PSO formats; the accepted programs disable all depth/stencil access.
+     id<MTLTexture> oldDepth=d.depthAttachment.texture,oldStencil=d.stencilAttachment.texture;
+-    if(oldDepth){ d.depthAttachment.texture=pjNewTarget(p->cb.device,oldDepth,NO); if(!d.depthAttachment.texture)return;
++    if(oldDepth){ storage->depth=macNoteAttachment(p->cb.device,oldDepth,storage->depth);
++        d.depthAttachment.texture=storage->depth; if(!d.depthAttachment.texture)return;
+         d.depthAttachment.loadAction=MTLLoadActionDontCare;d.depthAttachment.storeAction=MTLStoreActionDontCare; }
+-    if(oldStencil){ d.stencilAttachment.texture=oldDepth==oldStencil?d.depthAttachment.texture:pjNewTarget(p->cb.device,oldStencil,NO);if(!d.stencilAttachment.texture)return;
++    if(oldStencil){ if(oldDepth!=oldStencil)storage->stencil=macNoteAttachment(p->cb.device,oldStencil,storage->stencil);
++        d.stencilAttachment.texture=oldDepth==oldStencil?d.depthAttachment.texture:storage->stencil;
++        if(!d.stencilAttachment.texture)return;
+         d.stencilAttachment.loadAction=MTLLoadActionDontCare;d.stencilAttachment.storeAction=MTLStoreActionDontCare; }
+     PJEncoder other=[p->cb renderCommandEncoderWithDescriptor:d];if(!other)return;
+     atomic_fetch_add(&pjInFlight,1);
+-    [p->cb addCompletedHandler:^(id<MTLCommandBuffer> completed){atomic_fetch_sub(&pjInFlight,1);}];
++    [p->cb addCompletedHandler:^(id<MTLCommandBuffer> completed){
++        if(completed.status==MTLCommandBufferStatusCompleted)macNoteReturn(storage);
++        atomic_fetch_sub(&pjInFlight,1);
++    }];
+     other.label=@"PJDV native note composition";
+     for(PJReplayCmd cmd in p->cmds)cmd(other);
+@@ -203,8 +223,17 @@
+ }
+ static PJEncoder pjWrap(PJEncoder e,MTLRenderPassDescriptor *d,id<MTLCommandBuffer> cb,uint64_t frame,uint64_t serial) {
++    const uint64_t epoch=atomic_load(&pjEpoch);
++    PJDVNoteSnapshot snapshot;
+     id<MTLTexture> t=d.colorAttachments[0].texture;
+-    if(!e || !t || t.width>4096 || t.height>4096 || t.width*t.height>4096u*2160u || !pjRecentNotes(frame) || t.textureType!=MTLTextureType2D || t.sampleCount!=1 || t.pixelFormat!=MTLPixelFormatRGBA8Unorm ||
++    if(!e || !t || t.width>4096 || t.height>4096 || t.width*t.height>4096u*2160u || !pjRecentNotes(frame,&snapshot) || t.textureType!=MTLTextureType2D || t.sampleCount!=1 || t.pixelFormat!=MTLPixelFormatRGBA8Unorm ||
+        d.colorAttachments[0].resolveTexture || d.colorAttachments[0].level || d.colorAttachments[0].slice) return e;
+-    PJReplayEncoder *p=[PJReplayEncoder new];p->real=e;p->cb=cb;p->desc=[d copy];p->frame=frame;p->serial=serial;p->epoch=atomic_load(&pjEpoch);p->activeNotes=YES;
++    PJReplayEncoder *p=[PJReplayEncoder new];
++    if(!p || epoch!=atomic_load(&pjEpoch))return e;
++    // One consistent snapshot for all quads in this pass. No per-sprite trylock.
++    p->notes=snapshot;
++    // Sample once per composition. Neither animation nor the chart clock
++    // waits on a new scene render, and every UI layer sees the same time.
++    p->visualStep=macNoteStep();
++    p->real=e;p->cb=cb;p->desc=[d copy];p->frame=frame;p->serial=serial;p->epoch=epoch;p->activeNotes=YES;
+     p->cmds=[NSMutableArray array]; pjActive=p;return (PJEncoder)p;
+ }
+@@ -216,6 +245,7 @@
  @implementation PJReplayEncoder
  - (id)forwardingTargetForSelector:(SEL)s {
 -    static unsigned diagnosticCount; if(!invalid && activeNotes && diagnosticCount<12 && pjQAIdentity()){
@@ -34,3 +133,56 @@
 +        macWriteRecord(stderr,"PJDV UI replay skipped selector %s at frame %llu draw %u\n",NSStringFromSelector(s).UTF8String,(unsigned long long)frame,draws);
      }
      invalid=YES;return real;
+@@ -262,5 +292,5 @@
+     [real drawIndexedPrimitives:t indexCount:n indexType:it indexBuffer:ib indexBufferOffset:io instanceCount:ic baseVertex:base baseInstance:bi];
+     draws++;if(!pjCanRecord(self))return;
+-    id<MTLBuffer> original=vbuf, shifted=nil; NSUInteger offset=vOffset;
++    id<MTLBuffer> original=vbuf, shifted=nil; NSUInteger offset=vOffset,shiftedOffset=0;
+     NSInteger newBase=base;
+     const size_t stride=24, width=it==MTLIndexTypeUInt16?2:4;
+@@ -310,9 +340,21 @@
+                 float delta[2]={0,0},perVertex[4][2]={{0}};
+                 BOOL animated=NO;
+-                if(resolver && resolver(&quad,1.0/120.0,delta)) {
++                if(resolver==pjdv_note_resolve_quad){
++                    // Cheap rejection only. The resolvers still check the entire
++                    // quad, shader pair, atlas and animation bounds.
++                    float u=quad.uv[0][0],v=quad.uv[0][1];
++                    if((u==0 || u==1) && (v==1 || v==.28125f)){
++                        animated=macTargetHand(&quad,&notes,visualStep,perVertex);
++                    } else if(u>.539f && u<.624f && v>.249f && v<.413f){
++                        animated=pjdv_ring_half(&quad,visualStep,perVertex);
++                    }
++                }
++                if(!animated && resolver && (resolver==pjdv_note_resolve_quad
++                    ? macResolveNote(&quad,visualStep,delta,&notes)
++                    : resolver(&quad,1.0/120.0,delta))) {
+                     for(unsigned j=0;j<4;j++)memcpy(perVertex[j],delta,sizeof delta);
+                     animated=YES;
+-                } else if(resolver) {
+-                    animated=pjdv_ring_half(&quad,1.0/120.0,perVertex);
++                } else if(!animated && resolver && resolver!=pjdv_note_resolve_quad) {
++                    animated=pjdv_ring_half(&quad,visualStep,perVertex);
+                 }
+                 BOOL finite=YES,nonzero=NO;
+@@ -329,12 +371,16 @@
+                 NSUInteger length=(NSUInteger)(hi-lo+1)*stride;
+                 if(length>2u*1024*1024-scratchBytes){invalid=YES;return;}
+-                shifted=[cb.device newBufferWithBytes:vertices+lo*stride length:length options:MTLResourceStorageModeShared];
+-                if(shifted){scratchBytes+=length;uint8_t *v=shifted.contents;for(NSInteger j=0;j<=hi-lo;j++){float pos[2];memcpy(pos,v+j*stride,8);pos[0]+=shifts[j][0];pos[1]+=shifts[j][1];memcpy(v+j*stride,pos,8);}
+-                    newBase=base-lo;moved+=changed;}
++                if(!scratch)scratch=macNoteTake();
++                shifted=macNoteVertices(scratch,cb.device,vertices+lo*stride,length,&shiftedOffset);
++                if(!shifted){invalid=YES;return;}
++                scratchBytes+=length;
++                uint8_t *v=(uint8_t *)shifted.contents+shiftedOffset;
++                for(NSInteger j=0;j<=hi-lo;j++){float pos[2];memcpy(pos,v+j*stride,8);pos[0]+=shifts[j][0];pos[1]+=shifts[j][1];memcpy(v+j*stride,pos,8);}
++                newBase=base-lo;moved+=changed;
+             }
+         }
+     }
+     [cmds addObject:^(PJEncoder r){
+-        if(shifted)[r setVertexBuffer:shifted offset:0 atIndex:16];
++        if(shifted)[r setVertexBuffer:shifted offset:shiftedOffset atIndex:16];
+         [r drawIndexedPrimitives:t indexCount:n indexType:it indexBuffer:ib indexBufferOffset:io instanceCount:ic baseVertex:newBase baseInstance:bi];
+         if(shifted)[r setVertexBuffer:original offset:offset atIndex:16];

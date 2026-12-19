@@ -13,6 +13,58 @@ defer { try? fm.removeItem(at: temp) }
 let domain = "pjdv.tests.render." + UUID().uuidString
 let defaults = UserDefaults(suiteName: domain)!
 defer { defaults.removePersistentDomain(forName: domain) }
+#if os(macOS) || targetEnvironment(macCatalyst)
+do {
+    let suite = domain + ".mobile"
+    let store = UserDefaults(suiteName: suite)!
+    defer { store.removePersistentDomain(forName: suite) }
+    let stage = "macStageTexturesHD.v1"
+    let options = ["gameSpatialUpscaling", "macExperimentalUHDOutput", "gameHighRefreshChart",
+                   "gameHDREnabled", "rtStageShadowEnabled", stage]
+    for key in ["entryHighRenderQuality", "highRenderQuality"] {
+        store.removePersistentDomain(forName: suite)
+        let light = MacLightweightGraphics(defaults: store, qualityKey: key, stageKey: stage)
+        let mac = InternalSceneResolution(defaults: store, mac: true, highPerformanceMac: true, gpuFamily: 9)
+        // Unsupported heights and a small display must not create a backup or make writes.
+        light.apply(.hd, maximum: .original)
+        light.apply(.balanced, maximum: .fullHD)
+        light.apply(.fullHD, maximum: .fullHD)
+        precondition(!light.canRestore && mac.effective(upTo: .fullHD) == .fullHD)
+        light.apply(.original, maximum: .original)
+        precondition(light.canRestore && mac.effective(upTo: .fullHD) == .original)
+        light.restore()
+        precondition(!light.canRestore && (store.persistentDomain(forName: suite) ?? [:]).isEmpty)
+        store.set(2, forKey: "gamePVInterpolation")
+        store.set(2, forKey: "macSceneAlgorithm")
+        for option in options { store.set(true, forKey: option) }
+        CharacterMaterialStyle.pc.select(in: store)
+        GameRenderQuality.high.store(in: store, key: key)
+        mac.select(.fullHD)
+        store.set("2160p", forKey: "macWindowPhysicalSize")
+        store.set(Data([42]), forKey: "macPCStageBookmark.v1")
+        let before = store.persistentDomain(forName: suite)!
+        for mode: InternalSceneResolution.Mode in [.hd, .original, .hd] {
+            light.apply(mode, maximum: .fullHD)
+            precondition(light.canRestore && mac.effective(upTo: .fullHD) == mode)
+            precondition(options.allSatisfy { !store.bool(forKey: $0) })
+            precondition(GameRenderQuality.selection(defaults: store, key: key) == .standard)
+            precondition(CharacterMaterialStyle.selected(in: store) == .original)
+            precondition(store.integer(forKey: "gamePVInterpolation") == 0 && store.integer(forKey: "macSceneAlgorithm") == 0)
+            precondition(store.string(forKey: "macWindowPhysicalSize") == "2160p" && store.data(forKey: "macPCStageBookmark.v1") == Data([42]))
+        }
+        MacLightweightGraphics(defaults: store, qualityKey: key, stageKey: stage).restore()
+        precondition(!light.canRestore && NSDictionary(dictionary: before).isEqual(to: store.persistentDomain(forName: suite)!))
+        light.apply(.hd, maximum: .hd)
+        // Reapplying after a user edit must restore their new settings.
+        store.set(true, forKey: "gameSpatialUpscaling")
+        light.apply(.original, maximum: .fullHD)
+        light.restore()
+        precondition(store.bool(forKey: "gameSpatialUpscaling") && mac.effective(upTo: .fullHD) == .hd)
+    }
+    print("PASS Mac lightweight graphics: profile keys, screen limits, automatic defaults, PC restore, custom settings")
+}
+#endif
+
 // Character style augments the args file the ROM would open, without modifying its owner.
 do {
     precondition(CharacterMaterialStyle.selected(in: defaults) == .original)

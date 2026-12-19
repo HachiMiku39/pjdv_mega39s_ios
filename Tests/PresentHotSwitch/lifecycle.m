@@ -11,10 +11,10 @@
 #define MDIE(...) abort()
 static _Atomic int g_dm_present_link;
 static int g_present_latency=1;
-static _Atomic int fakeLegacy,fakeFG,fakeNative=60,gate,entered,invalidations;
+static _Atomic int fakeLegacy,fakeFG,fakeNative=60,fakeNotes,gate,entered,invalidations;
 static int pjdv_test_macos11_api(void){return fakeLegacy;}
 static int pjdv_game_frame_generation_mode(void){return fakeFG;}
-static int pjdv_note_display_active(void){return 0;}
+static int pjdv_note_display_active(void){return fakeNotes;}
 static int mtl_fps_target(void){return fakeNative;}
 static NSObject *layer;
 static void *front_metal_layer(void){return (__bridge void *)layer;}
@@ -133,7 +133,7 @@ int main(void){@autoreleasepool{
     g_dm_present_link=1;link_sync();cadence(60);
     for(int i=0;i<1000;i++){
         fakeFG=2;link_sync();cadence(120);
-#if PJDV_MOBILE_REQUESTS
+#if PJDV_MOBILE_REQUESTS || PJDV_MAC_REQUESTS
         expect(g_dm_present_link==1,"FG overrode the saved native preference");
         fakeFG=0;link_sync();cadence(60);
 #else
@@ -142,6 +142,14 @@ int main(void){@autoreleasepool{
         fakeFG=1;link_sync();expect(g_dm_present_link==1,"lost FG request");cadence(60);
         fakeFG=0;fakeNative=30;link_sync();cadence(30);
         fakeNative=60;link_sync();cadence(60);
+#if PJDV_MAC_REQUESTS
+        fakeNative=120;link_sync();cadence(120);
+        expect(g_dm_present_link==1,"native120 selected two-tick pacing");
+        fakeNative=60;link_sync();cadence(60);
+        fakeNotes=1;link_sync();cadence(120);
+        expect(g_dm_present_link==1,"note refresh modified source pacing");
+        fakeNotes=0;
+#endif
         link_sync();cadence(60);
     }
     link_request_mode(0);stopped();

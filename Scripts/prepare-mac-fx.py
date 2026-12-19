@@ -14,6 +14,8 @@ out.mkdir(parents=True, exist_ok=True)
 parts = (
     ("pjdv_game_fg.inc", "MacGameFG"),
     ("chart120/replay_geometry.inc", "MacReplay"),
+    ("pjdv_controller_glyphs.inc", "MacGlyphs"),
+    ("chart120/note_quad_resolver.inc", "MacNoteResolver"),
     ("nvn_mtl.m", "MacNVN"),
     ("nvn_mtl.m", "MobileNVN"),
 )
