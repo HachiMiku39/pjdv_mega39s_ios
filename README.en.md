@@ -14,6 +14,14 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 
 **Selected an XCI in LiveContainer, but PJDV can’t read it?** A player resolved this by installing PJDV directly on their device. First back up any saves you want to keep from LiveContainer. Download the original IPA from this project’s GitHub Releases, then sign and install it directly on your iPhone or iPad, for example with AltStore Classic. Open the newly installed **PJDV M39** from the Home Screen, go to **Game resources**, and select `prod.keys` and the same XCI again.
 
+## 0.3.0b8 · GameBanana mod catalog
+
+On iPhone, iPad and Mac, open **MOD Manager → GameBanana** to go directly to the [Mega Mix+ mod list](https://gamebanana.com/mods/games/16522). Select a mod to view the author's page. Existing mods, game resources and saves need no migration.
+
+Mac users on 0.3.0b7 can use the automatic delta update or install the full DMG. On iOS and iPadOS, sign the full IPA using the same identity and app ID as before and install it over the existing app.
+
+[Download 0.3.0b8](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b8)
+
 ## 0.3.0b7 · Mac 4K output and high-refresh rhythm UI
 
 - **4K Output (Experimental)**　On a supported Mac with a 4K display, select internal 1080p and SDR, disable Low Power Mode, then turn on 4K Output in the experimental settings. MetalFX Spatial scales 1920×1080 to 3840×2160. The window size is a separate setting.
@@ -124,7 +132,7 @@ Import the MEGA39’s base game first. In **MOD Manager**, choose **Add ZIP or R
 
 The app checks the files and converts supported resources locally. Select one or more ready packages and tap **Load**. Supported inputs include data-only RomFS overlays for the Japanese game, prepared packages, and supported PC costume and song formats. The manager names required Windows plug-ins. Single-volume ZIP, RAR4 and RAR5 archives are supported. For 7z, split or encrypted archives, extract the files first and select the main mod folder.
 
-Open **MOD Manager → GameBanana**, visit the author's page and choose **Manual Download → Download** or **Diva Mod Manager · 1-Click Install** when the author offers it. The app saves the archive and tries to install it. Select the ready mod and tap **Load** to enable it. Open **MOD Manager → Mod Files** to see each archive's name, size and download date, reinstall it, export it, or delete the download. Installed mods remain playable after you delete their archives. [Download and installation tests](Reports/RELEASE-0.2.0b6.md#downloads-and-display)
+Open **MOD Manager → GameBanana** to browse the [Mega Mix+ mod list](https://gamebanana.com/mods/games/16522). Select a mod and choose **Manual Download → Download** or **Diva Mod Manager · 1-Click Install** when the author offers it. The app saves the archive and tries to install it. Select the ready mod and tap **Load** to enable it. Open **MOD Manager → Mod Files** to see each archive's name, size and download date, reinstall it, export it, or delete the download. Installed mods remain playable after you delete their archives. [Download and installation tests](Reports/RELEASE-0.2.0b6.md#downloads-and-display)
 
 **On Mac**, the app opens a centered window with a 1920×1080-pixel content area. On a 2× Retina display this is 960×540 points, plus the title bar. The window scales down at 16:9 if the desktop has less room.
 

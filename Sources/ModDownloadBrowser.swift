@@ -5,7 +5,7 @@ import WebKit
 /// library after the response has finished and its file signature is checked.
 final class ModDownloadBrowser: UIViewController, WKNavigationDelegate, WKUIDelegate, URLSessionDownloadDelegate {
     var onImport: ((URL) -> Void)?
-    var catalogURL = URL(string: "https://gamebanana.com/games/16522")!
+    var catalogURL = URL(string: "https://gamebanana.com/mods/games/16522")!
 
     // Some WebKit versions discard unknown app schemes before notifying the
     // navigation delegate. Capture the catalog's one-click anchor before its

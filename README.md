@@ -17,6 +17,14 @@ BETTER THAN MOST OF APPS
 
 **通过 LiveContainer 启动后，选了 XCI 却读不到？** 有玩家在 iPhone／iPad 上遇到这一情况，改用独立安装后已解决。请先备份容器中需要保留的存档，从本项目的 GitHub Releases 下载原始 IPA，用自己的签名直接安装到设备（例如使用 AltStore Classic）。从主屏幕打开新安装的 **PJDV M39**，进入 **游戏资源**，重新选择 `prod.keys` 和同一份 XCI。
 
+## 0.3.0b8 · GameBanana 模组入口
+
+在 iPhone、iPad 或 Mac 上，打开「MOD 管理 → GameBanana」即可直达 [Mega Mix+ 模组列表](https://gamebanana.com/mods/games/16522)，选择模组后进入作者页面。已有 Mod、导入资源和存档无需迁移。
+
+Mac 版从 0.3.0b7 升级时可自动下载差分文件，也可下载完整 DMG 覆盖安装。iOS 和 iPadOS 使用完整 IPA，按原签名方式覆盖安装。
+
+[下载 0.3.0b8](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b8)
+
 ## 0.3.0b7 · Mac 4K 输出与音符高刷
 
 - **4K 输出（实验）**　在支持的 Mac 上选择内部 1080p，使用 4K 屏幕、SDR 并关闭低电量模式，然后在实验选项开启「4K 输出」。MetalFX Spatial 将 1920×1080 放大到 3840×2160。窗口尺寸和渲染设置相互独立。
@@ -127,7 +135,7 @@ python3 pjdv_ios_update.py "/path/to/build1-unsigned.ipa" PJDVM39-0.2.0b1-to-0.2
 
 App 会在本地检查并转换可用资源。勾选已就绪的一个或多个包后点「加载」。支持日版游戏的纯资源 RomFS 覆盖、已适配包，以及转换器支持的 PC 模型与歌曲。需要 Windows 插件的包会显示依赖名称。支持单卷 ZIP、RAR4 和 RAR5。使用 7z、分卷或加密包时，请先自行解压并选择主 Mod 文件夹。
 
-可在「MOD 管理 → GameBanana」打开作者页面，点 **Manual Download → Download**，也可点作者页面提供的 **Diva Mod Manager · 1-Click Install**。下载完成后 App 保存原档，并尝试安装。回到管理页勾选已就绪的包，再点「加载」。在「MOD 管理 → MOD 文件」可查看文件名、大小和下载时间，重新安装、导出或删除下载原档。已经安装的 MOD 可继续使用。[下载与安装实测](Reports/RELEASE-0.2.0b6.md#下载与显示)
+在「MOD 管理 → GameBanana」直接打开 [Mega Mix+ 模组列表](https://gamebanana.com/mods/games/16522)。选择模组进入作者页面，点 **Manual Download → Download**，也可点作者页面提供的 **Diva Mod Manager · 1-Click Install**。下载完成后 App 保存原档，并尝试安装。回到管理页勾选已就绪的包，再点「加载」。在「MOD 管理 → MOD 文件」可查看文件名、大小和下载时间，重新安装、导出或删除下载原档。已经安装的 MOD 可继续使用。[下载与安装实测](Reports/RELEASE-0.2.0b6.md#下载与显示)
 
 **Mac 窗口**默认以 1920×1080 像素启动游戏窗口。在 2× Retina 屏上，内容区为 960×540 点，标题栏另计。桌面空间不足时，窗口按 16:9 等比缩小。
 
