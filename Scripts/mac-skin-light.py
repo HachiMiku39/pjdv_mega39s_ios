@@ -53,7 +53,10 @@ def corrected(data, profile):
         const float3 pjdvLit = max(pjdvDiffuse + pjdvFill, float3(0.0f));
         const float3 pjdvHeadroom = saturate(1.0f - pjdvLit * (1.0f / 1.50f));
         const float3 pjdvLift = pjdvLit * pjdvHeadroom * pjdvHeadroom;
-        const float3 pjdvSkinBounce = pjdvFill + pjdvLift * float3(1.02f, 0.94f, 0.74f) *
+        // Return a little more indirect skylight under the fringe. Keep the
+        // existing shoulder so a bright red key does not wash out the face.
+        // The largest additional term is 0.57 * 4 * 1.5 / 27 in linear RGB.
+        const float3 pjdvSkinBounce = pjdvFill + pjdvLift * float3(1.48f, 1.48f, 1.31f) *
             smoothstep(0.0f, 0.18f, pjdvY);
         {red} += pjdvSkinBounce.x;
         {green} += pjdvSkinBounce.y;

@@ -103,13 +103,13 @@ enum GuestRuntime {
         return String(cString: value)
     }
     static func validateMapping(enhanceSongs: Bool, unlockPVRate: Bool = false, internal1080: Bool = false,
-                                characterStyle: CharacterMaterialStyle = .original, songTest: Bool = false,
+                                visualStyle: GameVisualStyle = .original, songTest: Bool = false,
                                 completion: @escaping (LaunchEvent) -> Void) {
         let autoplay = songTest || AutoPlaySession.enabled
         let useGoogleSans = GameTextFontSelection.usesGoogleSans
         let launchOverlay = initialOverlay
         #if targetEnvironment(macCatalyst)
-        let macStage = MacStageHD.Selection()
+        let macStage = MacStageHD.Selection(forHDStyle: visualStyle == .hd)
         #endif
         DispatchQueue.global(qos: .userInitiated).async {
             let selectedMods = Result { try RuntimeModCatalog.current.selectedMods() }
@@ -183,7 +183,8 @@ enum GuestRuntime {
                     }
                 }
                 do {
-                    characterMaterialRoot = try characterStyle.prepare(rom: layout.rom, layers: &layers, temp: temp)
+                    characterMaterialRoot = try visualStyle.material.prepare(rom: layout.rom, layers: &layers, temp: temp)
+                    NSLog("PJDV visual style %@, material %@", visualStyle.rawValue, visualStyle.material.rawValue)
                 } catch {
                     let message = L("无法应用 PC 人物材质。请检查游戏或 MOD 的 args.txt，或在画质菜单选择原版人物画风。")
                     DispatchQueue.main.async { completion(.failed(message)) }

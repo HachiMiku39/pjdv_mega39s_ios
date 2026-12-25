@@ -351,6 +351,7 @@ final class LabController: UIViewController {
     private var songTestBackground: NSObjectProtocol?
     var songTestTier: InternalSceneResolution.Mode?
     private var songTestConfig: SongBenchmarkConfiguration?
+    private var sessionStyle = GameVisualStyle.original
     private var songTestConfigChanged = false
     #if targetEnvironment(macCatalyst)
     private var macHDActive = false
@@ -547,6 +548,7 @@ final class LabController: UIViewController {
         }
         #endif
         let quality = GameRenderProfile.prepareSession(for: sessionWindow ?? view, testTier: songTest ? songTestTier : nil)
+        sessionStyle = .selected()
         songTestEnhanced = quality.enhanceSongs
         if songTest { requestNoteUI(0) }
         selectInterpolation(0)
@@ -656,7 +658,7 @@ final class LabController: UIViewController {
         AppLanguage.prepareSession()
         GuestRuntime.validateMapping(enhanceSongs: quality.enhanceSongs, unlockPVRate: quality.unlockPVRate,
                                      internal1080: quality.internal1080,
-                                     characterStyle: GameRenderProfile.characterStyle, songTest: songTest) { [weak self] event in
+                                     visualStyle: sessionStyle, songTest: songTest) { [weak self] event in
             guard let self, Self.sessions.current === self else { return }
             switch event {
             case .status(let message): self.guestStatus = message
@@ -664,6 +666,8 @@ final class LabController: UIViewController {
             #if targetEnvironment(macCatalyst)
             case .macStage(let stage):
                 self.macHDActive = stage == .active
+                if stage != .active { self.sessionStyle = .pc }
+                if let canvas = self.metalView { self.refreshOutputMenu(display: GameOutputDisplay(for: canvas)) }
                 if stage == .unavailable || stage == .baseMismatch {
                     self.guestStatus = SessionText.pick("高清舞台不可用，已回退原版","高畫質舞台無法使用，已回復原版",
                         "HD stage unavailable. Using the original stage.", "HD ステージを使用できないため通常版で再生します。", "기본 스테이지 사용 중")
@@ -802,7 +806,7 @@ final class LabController: UIViewController {
         var configuration = SongBenchmarkConfiguration(resolution: sceneMode.rawValue, width: Int(size.width), height: Int(size.height),
             metalFX: spatialEnabled, hdr: hdrEnabled && supportsHDR, rayTracing: rtStageMode() != 0,
             enhanced: songTestEnhanced, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-            maximumRefresh: chartDisplayHz, pcMaterials: GameRenderProfile.characterStyle == .pc)
+            maximumRefresh: chartDisplayHz, pcMaterials: sessionStyle.material == .pc)
         #if targetEnvironment(macCatalyst)
         configuration.macStageHD = macHDActive
         #endif
@@ -973,6 +977,10 @@ final class LabController: UIViewController {
         updateDrawable(canvas, display: display)
         setUpscaleMode(spatialEnabled ? 1 : 0)
         updateOutputLabel()
+        refreshOutputMenu(display: display)
+    }
+
+    private func refreshOutputMenu(display: GameOutputDisplay) {
         let shadowActions = [(Int32(0), L("原版阴影")), (Int32(1), L("光追舞台阴影（试验）"))].map { mode, title in
             UIAction(title: L(title), attributes: mode == 1 && !supportsRTStage ? [.disabled] : [], state: rtStageMode() == mode ? .on : .off) { [weak self] _ in
                 setRTStageMode(DeviceGraphicsProfile.policy.allowsRayTracing && mode == 1 ? 1 : 0)
@@ -1040,6 +1048,11 @@ final class LabController: UIViewController {
         }
         outputToggle.menu = UIMenu(children: [
             UIMenu(title: L("帧率"), children: nativeRates),
+            StyleMenu.make(current: sessionStyle) { [weak self] choice in
+                guard let self, let canvas = self.metalView else { return }
+                choice.select()
+                self.refreshOutputMenu(display: GameOutputDisplay(for: canvas))
+            },
             UIMenu(title: L("实验功能"), children: experimentalOptions),
             UIMenu(title: L("舞台光照"), options: .displayInline, children: shadowActions),
             UIMenu(title: L("动态范围"), options: .displayInline, children: hdrActions),
@@ -1201,16 +1214,6 @@ final class LabRenderer: NSObject, MTKViewDelegate {
 // The game chooses its original render profile during guest initialization.
 // Offer the choice only while idle; never reconfigure targets mid-song.
 private enum GameRenderProfile {
-    @MainActor static var supportsCharacterStyle: Bool {
-        #if targetEnvironment(macCatalyst)
-        return true
-        #else
-        return UIDevice.current.userInterfaceIdiom == .pad
-        #endif
-    }
-    @MainActor static var characterStyle: CharacterMaterialStyle {
-        supportsCharacterStyle ? CharacterMaterialStyle.selected() : .original
-    }
     fileprivate static var preferenceKey: String { DeviceGraphicsProfile.policy.conservative ? "entryHighRenderQuality" : "highRenderQuality" }
     // Snapshot the process launch override before writing this session's mode.
     private static let initialDocked = ProcessInfo.processInfo.environment["PJDV_GAME_DOCKED"] == "1"
@@ -1319,6 +1322,7 @@ final class HostLaunchController: UIViewController {
     private weak var benchmarkSheet: UIAlertController?
     private var benchmarkSetupText = ""
     private let quality = UIButton(type: .system)
+    private let visualStyle = UIButton(type: .system)
     private let experiments = UIButton(type: .system)
     private let resourceStatus = UILabel()
     private let start = UIButton(type: .system)
@@ -1351,6 +1355,8 @@ final class HostLaunchController: UIViewController {
         start.accessibilityIdentifier = "launcher.startGame"
         start.isEnabled = false
         start.addTarget(self, action: #selector(startGame), for: .touchUpInside)
+        visualStyle.accessibilityIdentifier = "launcher.visualStyle"
+        visualStyle.showsMenuAsPrimaryAction = true
         quality.accessibilityIdentifier = "launcher.renderQuality"
         quality.titleLabel?.font = .systemFont(ofSize: 20, weight: .medium)
         quality.showsMenuAsPrimaryAction = true
@@ -1401,7 +1407,7 @@ final class HostLaunchController: UIViewController {
         updates.accessibilityIdentifier = "launcher.updates"
         updates.addTarget(self, action: #selector(updatePressed), for: .touchUpInside)
         let interface = LauncherInterface(message: message, start: start, resources: resources, mods: mods,
-            quality: quality, language: language, gameTextFont: gameTextFont, sticks: sticks, autoplay: autoplay, songTest: songTestButton, experiments: experiments,
+            quality: quality, visualStyle: visualStyle, language: language, gameTextFont: gameTextFont, sticks: sticks, autoplay: autoplay, songTest: songTestButton, experiments: experiments,
             resourceStatus: resourceStatus, inboxStatus: inboxStatus, updates: updates)
         interface.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(interface); launcherInterface = interface
@@ -1705,21 +1711,23 @@ final class HostLaunchController: UIViewController {
         }
         var sections = [UIMenu(options: .displayInline, children: presets),
                         UIMenu(options: .displayInline, children: internalModes)]
-        if GameRenderProfile.supportsCharacterStyle {
-            let styles = CharacterMaterialStyle.allCases.map { style in
-                let title = L(style == .pc ? "PC 风格人物材质（实验）" : "原版人物画风")
-                return UIAction(title: title, identifier: UIAction.Identifier("launcher.characterMaterial." + style.rawValue),
-                                state: GameRenderProfile.characterStyle == style ? .on : .off) { [weak self] _ in
-                    style.select()
-                    self?.updateQualityMenu()
-                }
+        let styles = StyleMenu.make { [weak self] choice in
+            guard let self else { return }
+            #if targetEnvironment(macCatalyst)
+            if choice == .hd && !MacStageHD.Selection().configured {
+                self.chooseMacStage(activate: true)
+                return
             }
-            sections.append(UIMenu(title: L("人物材质"), options: .displayInline, children: styles))
+            #endif
+            choice.select()
+            self.updateQualityMenu()
         }
+        visualStyle.setTitle(styles.title, for: .normal)
+        visualStyle.menu = styles
         #if targetEnvironment(macCatalyst)
-        sections.insert(macPCMenu(limit: limit), at: 0)
+        sections.append(macPCMenu(limit: limit))
         if resolution.testOverride == nil {
-            sections.insert(macLightweightMenu(limit: limit), at: 1)
+            sections.insert(macLightweightMenu(limit: limit), at: 0)
         }
         #endif
         quality.menu = UIMenu(children: sections)
@@ -1853,48 +1861,13 @@ extension HostLaunchController: UIDocumentPickerDelegate {
 
     private func macPCMenu(limit: InternalSceneResolution.Mode) -> UIMenu {
         let selection = MacStageHD.Selection()
-        let tier = limit == .original ? L("原分辨率") : "\(limit.rawValue)p"
-        let apply = UIAction(title: "Future Tone · " + tier,
-                             image: UIImage(systemName: "sparkles"),
-                             identifier: UIAction.Identifier("launcher.mac.futureTone")) { [weak self] _ in
-            guard let self else { return }
-            CharacterMaterialStyle.pc.select()
-            GameRenderProfile.select(.high)
-            if GameRenderProfile.internalResolution.testOverride == nil {
-                GameRenderProfile.internalResolution.select(limit)
-            }
-            UserDefaults.standard.set(selection.configured, forKey: MacStageHD.preference)
-            self.updateQualityMenu()
-            self.updateExperimentMenu()
-        }
-        let stage = UIAction(title: SessionText.pick("高清舞台 · ゴーストルール", "高畫質舞台 · ゴーストルール",
-            "HD stage · Ghost Rule", "HD ステージ · ゴーストルール", "HD 스테이지 · 고스트 룰"),
-            identifier: UIAction.Identifier("launcher.mac.stageHD"),
-            state: selection.enabled ? .on : .off) { [weak self] _ in
-            if !selection.enabled && !selection.configured { self?.chooseMacStage(); return }
-            UserDefaults.standard.set(!selection.enabled, forKey: MacStageHD.preference)
-            self?.updateQualityMenu()
-        }
         let choose = UIAction(title: SessionText.pick("选取 Steam 舞台文件…","選取 Steam 舞台檔案…",
             "Choose Steam stage file…","Steam ステージファイルを選択…","Steam 스테이지 파일 선택…"),
             image: UIImage(systemName: "folder"), identifier: UIAction.Identifier("launcher.mac.chooseStage")) {
             [weak self] _ in self?.chooseMacStage()
         }
-        var actions: [UIMenuElement] = [apply]
+        var actions: [UIMenuElement] = []
         if limit >= .balanced {
-            let balanced = UIAction(title: "Future Tone · 900p → 1080p MetalFX",
-                image: UIImage(systemName: "speedometer"),
-                identifier: UIAction.Identifier("launcher.mac.balanced")) { [weak self] _ in
-                guard let self else { return }
-                CharacterMaterialStyle.pc.select()
-                GameRenderProfile.select(.high)
-                GameRenderProfile.internalResolution.select(.balanced)
-                UserDefaults.standard.set(selection.configured, forKey: MacStageHD.preference)
-                UserDefaults.standard.set(true, forKey: "gameSpatialUpscaling")
-                self.updateExperimentMenu()
-                self.updateQualityMenu()
-            }
-            actions.append(balanced)
             let algorithm = UserDefaults.standard.integer(forKey: "macSceneAlgorithm")
             let menuTitle = SessionText.pick("900p 超分策略","900p 超分策略","900p upscaling","900p 超解像","900p 업스케일링")
             var methods = ["MetalFX Spatial",
@@ -1915,7 +1888,7 @@ extension HostLaunchController: UIDocumentPickerDelegate {
             }
             actions.append(UIMenu(title: menuTitle, children: options))
         }
-        actions += [stage, choose]
+        actions.append(choose)
         if selection.bookmarkData != nil {
             actions.append(UIAction(title: SessionText.pick("忘记已选文件","忘記已選檔案","Forget selected file",
                 "選択を解除","선택한 파일 지우기")) { [weak self] _ in
@@ -1928,7 +1901,7 @@ extension HostLaunchController: UIDocumentPickerDelegate {
             "PC 画質（実験）","PC 그래픽 (실험)"), image: UIImage(systemName: "desktopcomputer"), children: actions)
     }
 
-    private func chooseMacStage() {
+    private func chooseMacStage(activate: Bool = false) {
         let detail = SessionText.pick("选择 Steam 版已解包的 stgpv266.farc。仅影响《ゴーストルール》，舞台 MOD 优先。",
             "選擇 Steam 版已解包的 stgpv266.farc。僅影響《ゴーストルール》，舞台 MOD 優先。",
             "Select the extracted Steam file stgpv266.farc. Only Ghost Rule is affected. Stage mods take priority.",
@@ -1939,6 +1912,7 @@ extension HostLaunchController: UIDocumentPickerDelegate {
         alert.addAction(UIAlertAction(title: SessionText.pick("选择文件","選擇檔案","Choose File","ファイルを選択","파일 선택"),
             style: .default) { [weak self] _ in
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: false)
+            picker.view.accessibilityIdentifier = activate ? "stage.activate" : "stage.select"
             picker.delegate = self
             self?.present(picker, animated: true)
         })
@@ -1947,6 +1921,7 @@ extension HostLaunchController: UIDocumentPickerDelegate {
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
+        let activate = controller.view.accessibilityIdentifier == "stage.activate"
         resourceStatus.text = SessionText.pick("正在验证高清贴图…","正在驗證高畫質貼圖…","Checking HD textures…",
             "HD テクスチャを検証中…","HD 텍스처 확인 중…")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -1962,6 +1937,7 @@ extension HostLaunchController: UIDocumentPickerDelegate {
                     return
                 }
                 MacStageHD.select(bookmarkData: data)
+                if activate { GameVisualStyle.hd.select() }
                 self.updateQualityMenu()
                 self.resourceStatus.text = SessionText.pick("高清舞台已就绪 · ゴーストルール","高畫質舞台已就緒 · ゴーストルール",
                     "Ghost Rule HD stage ready","ゴーストルール HD ステージ準備完了","고스트 룰 HD 스테이지 준비 완료")
@@ -1970,6 +1946,51 @@ extension HostLaunchController: UIDocumentPickerDelegate {
     }
 }
 #endif
+
+@MainActor private enum StyleMenu {
+    private static func name(_ style: GameVisualStyle) -> String {
+        switch style {
+        case .original: return "MEGA39’s"
+        case .pc: return "Future Tone"
+        #if targetEnvironment(macCatalyst)
+        case .hd: return "Future Tone HD"
+        #endif
+        }
+    }
+
+    static func make(current: GameVisualStyle? = nil, select: @escaping (GameVisualStyle) -> Void) -> UIMenu {
+        let next = GameVisualStyle.selected()
+        let label = SessionText.pick("画风", "畫風", "Visual style", "描画スタイル", "그래픽 스타일")
+        var title = label + " · " + name(current ?? next)
+        if let current, current != next {
+            title += " → " + name(next)
+        }
+        var items: [UIMenuElement] = []
+        if current != nil {
+            let pending = SessionText.pick("下次进入游戏生效", "下次進入遊戲生效", "Applies next game launch",
+                "次回のゲーム起動時に適用", "다음 게임 시작 시 적용")
+            items.append(UIAction(title: pending, attributes: .disabled) { _ in })
+        }
+        for style in GameVisualStyle.allCases {
+            var option = name(style)
+            var disabled = false
+            #if targetEnvironment(macCatalyst)
+            if style == .hd {
+                option += " · ゴーストルール"
+                if !MacStageHD.Selection().configured {
+                    disabled = current != nil
+                    option += disabled ? SessionText.pick("（请在启动页选取文件）", "（請在啟動頁選取檔案）",
+                        " (choose file in launcher)", "（起動時にファイルを選択）", " (시작 화면에서 파일 선택)") : "…"
+                }
+            }
+            #endif
+            let prefix = current == nil ? "launcher." : "game."
+            items.append(UIAction(title: option, identifier: .init(prefix + "characterMaterial." + style.rawValue),
+                attributes: disabled ? .disabled : [], state: style == next ? .on : .off) { _ in select(style) })
+        }
+        return UIMenu(title: title, image: UIImage(systemName: "paintpalette"), children: items)
+    }
+}
 
 private enum SessionText {
     static var language: String { AppLanguage.current }

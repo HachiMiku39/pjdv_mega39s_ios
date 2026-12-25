@@ -13,6 +13,35 @@ defer { try? fm.removeItem(at: temp) }
 let domain = "pjdv.tests.render." + UUID().uuidString
 let defaults = UserDefaults(suiteName: domain)!
 defer { defaults.removePersistentDomain(forName: domain) }
+do {
+    let key = "experimentalInternalHeight"
+    let fx = "gameSpatialUpscaling"
+    defaults.set(1080, forKey: key)
+    defaults.set(false, forKey: fx)
+    precondition(GameVisualStyle.selected(in: defaults) == .original)
+    #if os(macOS) || targetEnvironment(macCatalyst)
+    defaults.set(true, forKey: GameVisualStyle.stageKey)
+    precondition(GameVisualStyle.selected(in: defaults) == .original)
+    CharacterMaterialStyle.pc.select(in: defaults)
+    precondition(GameVisualStyle.selected(in: defaults) == .hd)
+    precondition(GameVisualStyle.allCases.count == 3)
+    #else
+    precondition(GameVisualStyle.allCases == [.original, .pc])
+    #endif
+    for start in GameVisualStyle.allCases {
+        for end in GameVisualStyle.allCases {
+            start.select(in: defaults)
+            end.select(in: defaults)
+            precondition(GameVisualStyle.selected(in: defaults) == end)
+            precondition(CharacterMaterialStyle.selected(in: defaults) == end.material)
+            precondition(defaults.integer(forKey: key) == 1080 && !defaults.bool(forKey: fx))
+            #if os(macOS) || targetEnvironment(macCatalyst)
+            precondition(defaults.bool(forKey: GameVisualStyle.stageKey) == (end == .hd))
+            #endif
+        }
+    }
+    defaults.removePersistentDomain(forName: domain)
+}
 #if os(macOS) || targetEnvironment(macCatalyst)
 do {
     let suite = domain + ".mobile"

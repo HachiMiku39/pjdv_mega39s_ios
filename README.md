@@ -17,6 +17,22 @@ BETTER THAN MOST OF APPS
 
 **通过 LiveContainer 启动后，选了 XCI 却读不到？** 有玩家在 iPhone／iPad 上遇到这一情况，改用独立安装后已解决。请先备份容器中需要保留的存档，从本项目的 GitHub Releases 下载原始 IPA，用自己的签名直接安装到设备（例如使用 AltStore Classic）。从主屏幕打开新安装的 **PJDV M39**，进入 **游戏资源**，重新选择 `prod.keys` 和同一份 XCI。
 
+## [0.3.0b9](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b9) · 画风切换与管线预热
+
+打开启动页的 **游戏设置 → 画风**，选择一种画风后开始游戏。游戏内的 **输出 → 画风** 显示当前模式，箭头后的模式和勾选项在下次进入游戏时生效。切换只影响渲染风格，保留分辨率、帧率、MetalFX 和 HDR 设置。跑分期间保持原配置。
+
+| 画风 | 平台 | 画面变化 |
+| --- | --- | --- |
+| MEGA39’s | Mac、iPhone、iPad | 原版卡通明暗与人物材质 |
+| Future Tone | Mac、iPhone、iPad | 使用游戏自带的另一套人物着色，头发、衣料与皮肤的高光更明显 |
+| Future Tone HD | 仅 Mac | Future Tone 人物材质，加上《ゴーストルール》的高清舞台贴图 |
+
+首次选择 **Future Tone HD** 时，按提示选取自己 Steam 版的 `stgpv266.farc`。也可将通过校验的文件放在 Mac 应用旁边。安装包不含该文件。HD 目前只替换《ゴーストルール》的舞台贴图，其他歌曲使用 Future Tone 人物材质和原舞台。若文件校验失败，原舞台保持可用。启用同一舞台的 Mod 时优先使用 Mod。
+
+Mac 启动时在后台预热 153 条 Metal 管线，包含此前在《ゴーストルール》开头和约 103 秒处临时创建的两条。此版也调整了人物暗部补光，优化了景深着色器。三种画风沿用本项目的 Metal 渲染器，与 PC 版的逐像素一致性未经验证。
+
+[查看 M3 Max 前台全屏有声测试报告](Reports/GHOST-RULE-STYLES-0.3.0b9.md) · [下载与校验](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b9)
+
 ## 0.3.0b8 · GameBanana 模组入口
 
 在 iPhone、iPad 或 Mac 上，打开「MOD 管理 → GameBanana」即可直达 [Mega Mix+ 模组列表](https://gamebanana.com/mods/games/16522)，选择模组后进入作者页面。已有 Mod、导入资源和存档无需迁移。

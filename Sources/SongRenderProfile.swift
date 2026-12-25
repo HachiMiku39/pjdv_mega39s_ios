@@ -45,6 +45,33 @@ enum CharacterMaterialStyle: String, CaseIterable {
     }
 }
 
+/// One user-facing choice, stored in the existing two preference keys so that
+/// profiles, older installs and the lightweight preset restore the same choice.
+enum GameVisualStyle: String, CaseIterable {
+    case original, pc
+    #if targetEnvironment(macCatalyst) || os(macOS)
+    case hd
+    static let stageKey = "macStageTexturesHD.v1"
+    #endif
+
+    var material: CharacterMaterialStyle { self == .original ? .original : .pc }
+
+    static func selected(in defaults: UserDefaults = .standard) -> Self {
+        guard CharacterMaterialStyle.selected(in: defaults) == .pc else { return .original }
+        #if targetEnvironment(macCatalyst) || os(macOS)
+        if defaults.bool(forKey: stageKey) { return .hd }
+        #endif
+        return .pc
+    }
+
+    func select(in defaults: UserDefaults = .standard) {
+        material.select(in: defaults)
+        #if targetEnvironment(macCatalyst) || os(macOS)
+        defaults.set(self == .hd, forKey: Self.stageKey)
+        #endif
+    }
+}
+
 enum GameRenderQuality: CaseIterable {
     case automatic, standard, high
 

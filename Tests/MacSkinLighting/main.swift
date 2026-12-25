@@ -28,12 +28,16 @@ for k in ["90852c50e9f95f0f", "0d90f1c8c28b24fc"] {
     kernel void checkSkin(constant float3 &key [[buffer(0)]],device float4 *o [[buffer(1)]],uint n [[thread_position_in_grid]]) {
         const float3 pjdvDiffuse = float3(float(n)/1024.0f);
         \(snippet)
+        const float3 old = pjdvFill + pjdvLift * float3(1.02f, 0.94f, 0.74f) *
+            smoothstep(0.0f, 0.18f, pjdvY);
+        float3 delta = pjdvSkinBounce - old;
         o[n] = float4(pjdvDiffuse + pjdvSkinBounce, max(max(pjdvLift.r,pjdvLift.g),pjdvLift.b));
+        o[n + \(samples)] = float4(delta, pjdvY);
     }
     """
   let lib = try device.makeLibrary(source: kernel, options: nil)
   let p = try device.makeComputePipelineState(function: lib.makeFunction(name: "checkSkin")!)
-  let out = device.makeBuffer(length: samples * 16, options: .storageModeShared)!
+  let out = device.makeBuffer(length: samples * 2 * 16, options: .storageModeShared)!
   var worst: Float = 1
   // Test the neutral input ramp under seven key lights including blackout,
   // deep blue, warm, dim and overbright. Output must remain ordered.
@@ -50,10 +54,16 @@ for k in ["90852c50e9f95f0f", "0d90f1c8c28b24fc"] {
     buf.commit()
     buf.waitUntilCompleted()
     precondition(buf.status == .completed)
-    let a = out.contents().bindMemory(to: SIMD4<Float>.self, capacity: samples)
+    let a = out.contents().bindMemory(to: SIMD4<Float>.self, capacity: samples * 2)
     var last: Float = 0
     for i in 0..<samples {
       let s = a[i]
+      let delta = a[i + samples]
+      for c in 0..<3 {
+        precondition(delta[c] >= -0.00001 && delta[c] <= 0.12670)
+        if i == 0 || i >= 1536 { precondition(abs(delta[c]) < 0.00001) }
+        if i == 384 && key == .one { precondition(delta[c] > 0.055) }
+      }
       let y = 0.2126 * s.x + 0.7152 * s.y + 0.0722 * s.z
       let t = Float(i) / 1024
       precondition(y.isFinite && s.w >= 0 && s.w <= 0.22223)

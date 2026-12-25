@@ -39,6 +39,31 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
             assert not list(tmp.glob('Mobile*.tsv'))
         else:
             raise AssertionError('Accepted invalid pipeline seeds')
+import hashlib
+from tempfile import TemporaryDirectory
+with TemporaryDirectory(dir=out) as root:
+    root = Path(root)
+    for name in ['MacPipelineWarm.tsv', 'MacSongWarm.tsv', 'MacRhythmWarm.tsv', 'MacStyleWarm.tsv']:
+        (root/name).write_bytes((original/name).read_bytes())
+    generate(root, root)
+    extra = (root/'MacStyleWarm.tsv').read_bytes().splitlines()
+    seeds = (root/'pso_manifest.tsv').read_bytes().splitlines()
+    assert len(seeds) == len(set(seeds))
+    assert all(b'R\t'+k.split(b'\t')[1] in seeds for k in extra)
+    # Ghost Rule EXTREME created both variants on the render thread during play.
+    for digest in (b'09c25a62202482c3c17ba13dbf514859fa13029358e75a2e6eaf447147014d49',
+                   b'2caea6ec7ad6643c4361916e0e27028ea15e3b12627fb0355d0e7bafe7e3b492'):
+        assert sum(row.split()[0] == digest for row in extra) == 1
+        assert sum(hashlib.sha256(row[2:]).hexdigest().encode() == digest for row in seeds) == 1
+    for offset in (48, 50, 51, 88, 96, 424):
+        key = bytearray.fromhex(extra[0].split()[1].decode())
+        key[offset] = 1
+        text = key.hex().encode()
+        (root/'MacStyleWarm.tsv').write_bytes(hashlib.sha256(text).hexdigest().encode()+b'\t'+text+b'\n')
+        try: generate(root, root)
+        except ValueError: pass
+        else: raise AssertionError('Accepted unsafe style seed at byte %d' % offset)
+        assert (root/'pso_manifest.tsv').read_bytes().splitlines() == seeds
 print('PASS validated manifests, no legacy user cache, corrupted and duplicate entries rejected')
 PY
 nvn="${PJDV_RUNTIME_DIR:-$root/Runtime/dm}/gfx/nvn"

@@ -16,8 +16,8 @@ enum MacStageHD {
         let enabled: Bool
         let bookmarkData: Data?
         let adjacentFile: URL
-        init(defaults: UserDefaults = .standard, bundle: URL = Bundle.main.bundleURL) {
-            enabled = defaults.bool(forKey: preference)
+        init(defaults: UserDefaults = .standard, bundle: URL = Bundle.main.bundleURL, forHDStyle: Bool? = nil) {
+            enabled = forHDStyle ?? defaults.bool(forKey: preference)
             bookmarkData = defaults.data(forKey: bookmark)
             adjacentFile = bundle.deletingLastPathComponent().appendingPathComponent(filename)
         }
@@ -63,7 +63,6 @@ enum MacStageHD {
 
     static func select(bookmarkData: Data?, defaults: UserDefaults = .standard) {
         defaults.set(bookmarkData, forKey: bookmark)
-        defaults.set(true, forKey: preference)
     }
 
     /// Copy just this archive while hashing it, so the guest uses the verified bytes

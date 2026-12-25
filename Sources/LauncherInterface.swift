@@ -33,7 +33,7 @@ final class LauncherInterface: UIView {
     private var wide: Bool?
 
     init(message: String, start: UIButton, resources: UIButton, mods: UIButton,
-         quality: UIButton, language: UIButton, gameTextFont: UIButton, sticks: UIButton, autoplay: UIButton, songTest: UIButton,
+         quality: UIButton, visualStyle: UIButton, language: UIButton, gameTextFont: UIButton, sticks: UIButton, autoplay: UIButton, songTest: UIButton,
          experiments: UIButton, resourceStatus: UILabel, inboxStatus: UILabel, updates: UIButton) {
         self.resourceStatus = resourceStatus; resourceActions = [resources, mods]
         super.init(frame: .zero)
@@ -118,6 +118,7 @@ final class LauncherInterface: UIView {
         compactActions.axis = .horizontal; compactActions.distribution = .fillEqually; compactActions.spacing = 10
         content.addArrangedSubview(compactActions)
 
+        Self.style(visualStyle, symbol: "paintpalette")
         Self.style(quality, symbol: "slider.horizontal.3")
         Self.style(language, symbol: "globe")
         Self.style(gameTextFont, symbol: "textformat")
@@ -126,7 +127,7 @@ final class LauncherInterface: UIView {
         Self.style(songTest, symbol: "speedometer")
         experiments.setTitle(L("图形实验"), for: .normal)
         Self.style(experiments, symbol: "sparkles")
-        var settingButtons = [quality, language, gameTextFont, sticks]
+        var settingButtons = [quality, visualStyle, language, gameTextFont, sticks]
         #if targetEnvironment(macCatalyst)
         windowSize.accessibilityIdentifier = "launcher.macWindowSize"
         windowSize.showsMenuAsPrimaryAction = true
@@ -136,7 +137,7 @@ final class LauncherInterface: UIView {
         UIMenuSystem.main.setNeedsRebuild()
         NotificationCenter.default.addObserver(self, selector: #selector(refreshWindowSizeMenu),
                                                name: MacWindowSizeMenu.changed, object: nil)
-        settingButtons.insert(windowSize, at: 1)
+        settingButtons.insert(windowSize, at: 2)
         #endif
         let settings = Self.group(title: L("游戏设置"), buttons: settingButtons)
         let labs = Self.group(title: L("实验功能"), buttons: [songTest, autoplay, experiments])

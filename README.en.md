@@ -14,6 +14,22 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 
 **Selected an XCI in LiveContainer, but PJDV can’t read it?** A player resolved this by installing PJDV directly on their device. First back up any saves you want to keep from LiveContainer. Download the original IPA from this project’s GitHub Releases, then sign and install it directly on your iPhone or iPad, for example with AltStore Classic. Open the newly installed **PJDV M39** from the Home Screen, go to **Game resources**, and select `prod.keys` and the same XCI again.
 
+## [0.3.0b9](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b9) · Visual style selection and pipeline warm-up
+
+Choose **Game Settings → Visual style** in the launcher and start the game. In the in-game output menu, an arrow links the active style to the checked style for the next game launch. Switching styles preserves resolution, frame rate, MetalFX and HDR. Benchmark settings stay locked during a run.
+
+| Style | Devices | Appearance |
+| --- | --- | --- |
+| MEGA39’s | Mac, iPhone, iPad | Original cel shading and character materials |
+| Future Tone | Mac, iPhone, iPad | The game's alternate character shading with more pronounced highlights on hair, clothing and skin |
+| Future Tone HD | Mac only | Future Tone characters with higher-resolution stage textures for Ghost Rule |
+
+The first time you choose **Future Tone HD**, select `stgpv266.farc` from your Steam copy when prompted. You can also place the verified file beside the Mac app. The installer does not include it. The higher-resolution stage textures currently apply to Ghost Rule only. Other songs use Future Tone character materials with their existing stages. If verification fails, the original stage remains available. A mod for the same stage takes priority.
+
+Mac prepares 153 Metal pipelines in the background, including two previously created on demand near the opening and 103 seconds into Ghost Rule. This update also adjusts fill light in shadowed areas of the character and optimizes the depth-of-field shader. All styles use this project's Metal renderer. Exact visual parity with the PC game is unverified.
+
+[Read the M3 Max full-screen test with audio](Reports/GHOST-RULE-STYLES-0.3.0b9.md#english) · [Downloads and checksums](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b9)
+
 ## 0.3.0b8 · GameBanana mod catalog
 
 On iPhone, iPad and Mac, open **MOD Manager → GameBanana** to go directly to the [Mega Mix+ mod list](https://gamebanana.com/mods/games/16522). Select a mod to view the author's page. Existing mods, game resources and saves need no migration.
