@@ -1,14 +1,59 @@
-name: "Report an issue (English)"
-description: "Report a crash, rendering glitch, mod conflict, save issue, timing judgment, or other problem."
+name: "Technical feedback (English)"
+description: "Report crashes, rendering issues, MOD conflicts, save or timing problems, or suggest improvements."
 body:
   - type: markdown
     attributes:
       value: |
-        We welcome reports about crashes, rendering glitches, MOD compatibility, save data, note judgments, and other issues.
+        ## What to report and how we handle feedback
 
-        If you object to the existence of original Project SEKAI characters, SEGA’s business strategy, or the direction of VOCALOID culture, please contact SEGA CORPORATION directly.
+        Thank you for your interest in this project and for your support. These guidelines explain what we can address in this repository and help us investigate technical issues promptly.
 
-        This project is not yet able to change SEGA’s business decisions.
+        ### 1. Technical feedback
+
+        We welcome reports and suggestions through GitHub Issues. Here are some examples.
+
+        - Crashes, unexpected behavior, and performance problems
+        - Visual glitches and problems with models, animation, or rendering
+        - Audio playback, input latency, and note judgments
+        - MOD loading, song IDs, and asset compatibility
+        - Reading and writing save data, data migration, and data integrity
+        - Restoring features of the original game and other technical improvements
+
+        When possible, include your device and operating system, app version, steps to reproduce the issue, expected behavior, and relevant logs.
+
+        We welcome criticism. We evaluate and address feedback on its technical merits, applying the same standards regardless of your views on this project or how we develop it.
+
+        ### 2. Content used in demonstrations
+
+        During development, testing, and feature demonstrations, we may use third-party MODs and assets from various titles, including original characters from Project SEKAI.
+
+        The maintainers choose demonstration materials based on testing needs and personal preference. You decide which MODs to install and use.
+
+        ### 3. Nontechnical concerns
+
+        The following matters fall outside our responsibilities and decision-making authority.
+
+        - Objections to original Project SEKAI characters or their characterization
+        - Objections to the relationship between Project SEKAI and VOCALOID culture
+        - Feedback on future development plans for the Project DIVA series
+        - Feedback on market positioning and business strategies for Hatsune Miku games
+        - Requests to discontinue, remove, or change original Project SEKAI characters
+
+        Please direct these concerns to **SEGA CORPORATION (株式会社セガ)** and the relevant rights holders.
+
+        This project is independent of SEGA. We have no authorization to receive, forward, or handle such feedback on its behalf.
+
+        ### 4. Issue moderation
+
+        The maintainers reserve the right to close, lock, or delete content without further notice in cases of repetitive discussion unrelated to technical issues in this project, off-topic posts, or other conduct that disrupts development.
+
+        If a report contains both a technical issue and nontechnical opinions, we will address the parts of technical value and leave the rest unanswered.
+
+        Thank you for your understanding and cooperation.
+
+        **Our remit is software compatibility. We leave long-standing disagreements between users and SEGA CORPORATION to the parties involved.**
+
+        The project maintainers
   - type: input
     id: environment
     attributes:
@@ -19,8 +64,8 @@ body:
   - type: textarea
     id: problem
     attributes:
-      label: "What happened?"
-      description: "Describe what you saw and what you expected."
+      label: "Issue or suggestion"
+      description: "Describe the actual and expected behavior or the change you would like to see."
     validations:
       required: true
   - type: textarea
