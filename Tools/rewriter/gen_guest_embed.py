@@ -13,7 +13,7 @@ import re
 PAGE = 0x4000
 def rounded(n): return (n + PAGE - 1) & ~(PAGE - 1)
 
-def generate(directory, names):
+def generate(directory, names, song_records=False):
     directory = Path(directory)
     certificate = json.loads((directory/'cpu-equivalence.json').read_text())
     if certificate['format'] != 'pjdv-cpu-equivalence-v1': raise ValueError('Missing CPU verification certificate')
@@ -64,10 +64,22 @@ def generate(directory, names):
             raise ValueError('Thread slot indexes do not match loader')
         if prefix % PAGE or patch['guest_offset']!=-prefix or patch_pages > prefix or key['guest_offset']%PAGE:
             raise ValueError('Invalid patch prefix or keypage alignment')
+        patch_path=directory/patch['file']
+        patch_length=patch['file_bytes']
+        if song_records and name=='main':
+            from m39_song_records import bind
+            code=bytearray(patch_path.read_bytes())
+            bind(image,code,prefix,len(records),gates)
+            if len(code)>patch_pages: raise ValueError('Score handlers exceed mapped patch')
+            init_path=directory/'main.scores.initialized.bin'
+            patch_path=directory/'main.scores.patch.bin'
+            init_path.write_bytes(image)
+            patch_path.write_bytes(code)
+            patch_length=len(code)
         for suffix, section, path, start, length, memory in (
                 ('text','__TEXT',init_path,0,text_pages,text_pages),
                 ('rw','__DATA',init_path,text_pages,max(0,initialized-text_pages),rw_pages),
-                ('patch','__TEXT',directory/patch['file'],0,patch['file_bytes'],patch_pages)):
+                ('patch','__TEXT',patch_path,0,patch_length,patch_pages)):
             if suffix=='text': length=min(text_pages,initialized)
             path=str(path.resolve())
             if any(c in path for c in '\n\r"'):raise ValueError('Unsafe assembly path')
@@ -115,5 +127,5 @@ typedef struct {
     return len(records)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('directory');p.add_argument('modules',nargs='+');a=p.parse_args()
-    print('Generated sparse signed sections for',generate(a.directory,a.modules),'modules')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('directory');p.add_argument('modules',nargs='+');p.add_argument('--song-records',action='store_true');a=p.parse_args()
+    print('Generated sparse signed sections for',generate(a.directory,a.modules,a.song_records),'modules')

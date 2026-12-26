@@ -19,6 +19,33 @@ enum AutoPlaySession {
         guard enabled else { return normal }
         guard supported else { throw NSError(domain: "PJDV.AutoPlay", code: 1,
             userInfo: [NSLocalizedDescriptionKey: L("当前构建未包含 AutoPlay 测试入口")]) }
+        #if targetEnvironment(macCatalyst) && PJDV_SCORE_QA
+        // Only an expressly isolated QA build can reopen a disposable test
+        // profile. Never reopen it in a player build or copy it to a live save.
+        if let test=ProcessInfo.processInfo.environment["PJDV_APP_DATA_TEST_ROOT"],
+           test.hasPrefix("/"),ProcessInfo.processInfo.environment["PJDV_REPLAY_SCORE_QA"]=="1",
+           ProcessInfo.processInfo.environment["PJDV_AUTOPLAY"]=="1",
+           let key=getenv("PJDV_SCORE_DOMAIN").map({String(cString:$0)}), key.count==64,
+           key.allSatisfy({$0.isHexDigit}),temp.deletingLastPathComponent().path==test {
+            let group=temp.appendingPathComponent("AutoPlayQA/"+key,isDirectory:true)
+            guard group.resolvingSymlinksInPath().standardizedFileURL.path==group.standardizedFileURL.path
+                else {throw ModLoadError.unsupported}
+            let existing=try ModComposition.scoreSave(root:group,domain:key,readOnly:true)
+            guard existing.resolvingSymlinksInPath().standardizedFileURL.path==existing.standardizedFileURL.path
+                else {throw ModLoadError.unsupported}
+            if !FileManager.default.fileExists(atPath:existing.path) {
+                try FileManager.default.createDirectory(at:group,withIntermediateDirectories:true)
+                let source=group.appendingPathComponent(UUID().uuidString,isDirectory:true)
+                defer {try? FileManager.default.removeItem(at:source)}
+                if FileManager.default.fileExists(atPath:normal.path) {
+                    try FileManager.default.copyItem(at:normal,to:source)
+                } else {try FileManager.default.createDirectory(at:source,withIntermediateDirectories:true)}
+                try FileManager.default.moveItem(at:source,to:existing)
+            }
+            configureAutoplay(1)
+            return existing
+        }
+        #endif
         let root = temp.appendingPathComponent("AutoPlay", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
         let save = root.appendingPathComponent("GuestSave", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -148,14 +175,25 @@ enum GuestRuntime {
                 var normalSave: URL
                 var modLayers = [String]()
                 let mods=try selectedMods.get()
+                unsetenv("PJDV_SCORE_DOMAIN")
                 if !mods.isEmpty {
+                    let scoreDomain=ModComposition.scoreDomain(mods)
+                    setenv("PJDV_SCORE_DOMAIN",scoreDomain,1)
                     let session=try ModComposition.prepare(mods,catalog:RuntimeModCatalog.current,base:layout.rom,dlc:layout.dlc,
                         root:ModInbox.managedRoot(under:documents).appendingPathComponent("Compositions",isDirectory:true))
                     modLayers = session.paths
-                    normalSave = ModInbox.managedRoot(under:documents).appendingPathComponent("Profiles/"+session.profileID!+"/GuestSave", isDirectory: true)
-                    if !songTest, !FileManager.default.fileExists(atPath: normalSave.path), FileManager.default.fileExists(atPath: originalSave.path) {
-                        try FileManager.default.createDirectory(at: normalSave.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        try FileManager.default.copyItem(at: originalSave, to: normalSave)
+                    let profile=ModInbox.managedRoot(under:documents).appendingPathComponent("Profiles/"+session.profileID!,isDirectory:true)
+                    normalSave = try ModComposition.scoreSave(root:profile,domain:scoreDomain,readOnly:autoplay || songTest)
+                    if !songTest, !FileManager.default.fileExists(atPath:normalSave.path), FileManager.default.fileExists(atPath:originalSave.path) {
+                        if autoplay { normalSave = originalSave }
+                        else {
+                            let parent=normalSave.deletingLastPathComponent()
+                            try FileManager.default.createDirectory(at:parent,withIntermediateDirectories:true)
+                            let staging=parent.appendingPathComponent(".seed-"+UUID().uuidString,isDirectory:true)
+                            defer {try? FileManager.default.removeItem(at:staging)}
+                            try FileManager.default.copyItem(at:originalSave,to:staging)
+                            try FileManager.default.moveItem(at:staging,to:normalSave)
+                        }
                     }
                 } else {
                     normalSave = originalSave

@@ -101,6 +101,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
     mem_init();
 #if defined(DM_GAME_M39)
     if(num==0x90){regs[0]=pjdv_archive_gzip(regs,orig_addr);return regs[0];}
+    if(num==0x92){extern uint64_t pjdv_score_gate(uint64_t*,uint64_t);regs[0]=pjdv_score_gate(regs,orig_addr);return regs[0];}
     if(num==0x91){regs[0]=pjdv_autoplay_judge(regs,orig_addr);return regs[0];}
 #endif
     if (svc_thread(num, regs)) return regs[0];

@@ -70,7 +70,7 @@ enum PCSongConverter {
         var pv=try F.properties(builder.source("rom/mod_pv_db.txt")),ids=Set<Int>()
         for key in pv.keys {
             let head=key.split(separator:".").first.map(String.init) ?? ""
-            guard head.hasPrefix("pv_"),let id=Int(head.dropFirst(3)),(1...999).contains(id),head==String(format:"pv_%03d",id) else{throw ModLoadError.unsupported};ids.insert(id)
+            guard head.hasPrefix("pv_"),let id=Int(head.dropFirst(3)),(1...24575).contains(id),head==String(format:"pv_%03d",id) else{throw ModLoadError.unsupported};ids.insert(id)
         }
         guard !ids.isEmpty,ids.count<=128 else{throw ModLoadError.limit}
         let fontFiles=["rom/fontmap.farc","rom/2d/spr_fnt_36.farc","rom/2d/spr_fnt_bold36.farc"]
@@ -106,21 +106,23 @@ enum PCSongConverter {
         var selected=[F.SpriteSet](),smallCovers=[Int:(F.SpritePayload,Int)]()
         for id in ids.sorted() {
             let prefix=String(format:"pv_%03d.",id)
-            guard pv[prefix+"movie_pv_type"]=="ONLY",let declaredMovie=pv[prefix+"movie_file_name"],let audio=pv[prefix+"song_file_name"] else{throw ModLoadError.unsupported}
+            let inferMovie = pv[prefix+"movie_pv_type"] == nil && pv[prefix+"movie_surface"] == "FRONT"
+            guard (pv[prefix+"movie_pv_type"]=="ONLY" || inferMovie),let declaredMovie=pv[prefix+"movie_file_name"],let audio=pv[prefix+"song_file_name"] else{throw ModLoadError.unsupported}
             let movie=try movieInput(declaredMovie,available:Set(candidate.profile.files.map(\.path)))
             for path in [movie,audio] {guard safeAsset(path),candidate.profile.files.contains(where:{$0.path==path}) else{throw ModLoadError.invalid}}
             let scripts=try activeScripts(pv,prefix:prefix)
             guard !scripts.isEmpty else{throw ModLoadError.invalid}
             for (key,script) in scripts {
                 guard safeAsset(script),script.hasPrefix("rom/script/"),script.hasSuffix(".dsc") else{throw ModLoadError.unsupported}
+                let data=try checkedMovieChart(builder.source(script),infer:inferMovie,pvID:id)
                 if builder.files[script] == nil {
-                    let data=try builder.source(script);try validateVideoChart(data)
                     try builder.put(script,data);try builder.put("rom_switch/"+script,data)
                 }
                 // Only the explicitly validated common FT command subset is
-                // advertised to the native reader. Chart words stay unchanged.
+                // advertised to the native reader. Preserve notes and timing.
                 pv[String(key.dropLast("script_file_name".count))+"script_format"]="0x14050921"
             }
+            if inferMovie {pv[prefix+"movie_pv_type"]="ONLY"}
             let audioPaths=Set(pv.filter{$0.key.hasPrefix(prefix) && $0.key.hasSuffix("song_file_name")}.map(\.value))
             for audio in audioPaths {
                 guard safeAsset(audio),audio.hasPrefix("rom/sound/song/"),audio.hasSuffix(".ogg") else{throw ModLoadError.unsupported}
@@ -216,6 +218,8 @@ enum PCSongConverter {
         // Extra covers and a legacy PC thumbnail atlas can describe commented-out
         // songs. They are not mounted. Other unhandled resources are rejected.
         for row in candidate.profile.files where !builder.consumed.contains(row.path) {
+            // Optional authoring export. Only the parsed binary database above is mounted.
+            if row.path=="rom/2d/mod_spr_db.xml", available.contains("rom/2d/mod_spr_db.bin") {continue}
             guard row.path.hasPrefix("rom/2d/"),row.path.hasSuffix(".farc") else{throw ModLoadError.unsupported}
         }
         let draft=RuntimeMod(format:"pjdv-runtime-song-v1",id:id,name:candidate.profile.name,notes:"",layers:["0"],baseChecks:[snapshot.base[0]],files:[],conversion:receipt)
@@ -258,23 +262,72 @@ enum PCSongConverter {
         }
         return result
     }
-    static func validateVideoChart(_ data:Data)throws {
+    // PV 1380: cues 36...46 repeat the cue timing of 14...24, shifted
+    // by 56.470–56.471 s. Use cue 18 + 56.471 s, then put the isolated
+    // TIME/LYRIC pair back in order. The caller validates the whole DSC.
+    static func retimeLyric40(_ input:Data,word:Int)throws->Data {
+        guard word>=5,input.count/4>=word+37 else{throw ModLoadError.invalid}
+        let expected=[1,13_009_100,24,39,0xffffffff,1,12_709_100,24,40,0xffffffff]
+        guard try expected.indices.allSatisfy({try F.u(input,4*(word-5+$0))==expected[$0]}),
+              try F.u(input,4*(word+25))==1,try F.u(input,4*(word+26))==13_082_470,
+              try F.u(input,4*(word+35))==1,try F.u(input,4*(word+36))==13_117_764 else{throw ModLoadError.unsupported}
+        var fixed=input
+        let start=4*word
+        var cue=Data(input[start..<start+20])
+        var tick=UInt32(13_097_300).littleEndian
+        withUnsafeBytes(of:&tick){cue.replaceSubrange(4..<8,with:$0)}
+        fixed.removeSubrange(start..<start+20)
+        fixed.insert(contentsOf:cue,at:start+30*4)
+        return fixed
+    }
+
+    // Some PC movie charts omit ONLY and explicitly select the initial
+    // default branch. Normalize exactly this prologue. A second branch,
+    // unknown command, stage script or invalid timestamp must still fail.
+    static func checkedMovieChart(_ input:Data,infer:Bool,pvID:Int?=nil)throws->Data {
+        var data=input
+        if pvID == 1380 {
+            // These two DSC revisions have one backward TIME on LYRIC 40.
+            // Do not accept other rewinds. Preserve all target blocks verbatim.
+            let word:Int?
+            switch F.sha(input) {
+            case "dcb7700ac1f1206c88bd0a9d5df880d1109ba834c6bb8f609247fa4f8074db55": word=4124
+            case "9d77b4e6b6d9c6118f66d42e213ca0b51a166f174424ea4f04f88b1b1c4b07bf": word=5146
+            default: word=nil
+            }
+            if let word {data=try retimeLyric40(input,word:word)}
+        }
+        let first=[0x12020220,1,0,4,0,0,14,1]
+        var normalized=false
+        for prefix in [first+[65,0],first+[25,65,0]] where input.count>=prefix.count*4 {
+            if try prefix.indices.allSatisfy({try F.u(input,$0*4)==prefix[$0]}) {
+                data.removeSubrange((prefix.count-2)*4..<prefix.count*4)
+                normalized=true
+                break
+            }
+        }
+        if infer && !normalized {throw ModLoadError.unsupported}
+        try validateVideoChart(data,requireMovie:infer)
+        return data
+    }
+    static func validateVideoChart(_ data:Data,requireMovie:Bool=false)throws {
         // Classic DSC command layouts: ReDIVA src/KKdLib/dsc.cpp, dsc_ac_func.
         // Movie-only imports do not enable stage scripts or New Classics targets.
         let lengths=[0:0,1:1,4:2,6:7,14:1,24:2,25:0,32:0,58:1,67:1,68:1]
         guard data.count>=8,data.count%4==0,[0x12020220,0x14050921].contains(try F.u(data,0)) else{throw ModLoadError.unsupported}
-        var at=4,lastTime = -1,ended=false
+        var at=4,lastTime = -1,ended=false,movie=false,targets=false
         while at<data.count {
             let code=try F.u(data,at);guard let count=lengths[code],count<=(data.count-at-4)/4 else{throw ModLoadError.unsupported}
             func argument(_ n:Int)throws->Int {Int(Int32(bitPattern:UInt32(try F.u(data,at+4+n*4))))}
             if code==1 {let time=try argument(0);guard time>=lastTime,time<=360_000_000 else{throw ModLoadError.unsupported};lastTime=time}
-            if code==6 {guard (0...23).contains(try argument(0)) else{throw ModLoadError.unsupported}}
+            if code==67,try argument(0)==1 {movie=true}
+            if code==6 {targets=true;guard (0...23).contains(try argument(0)) else{throw ModLoadError.unsupported}}
             if code==14 {guard (0...1).contains(try argument(0)) else{throw ModLoadError.unsupported}}
             if code==4 {guard (0...5).contains(try argument(0)),try argument(1)==0 else{throw ModLoadError.unsupported}}
             at+=4+count*4
             if code==0 {ended=true;break}
         }
-        guard ended,data[at...].allSatisfy({$0==0}) else{throw ModLoadError.unsupported}
+        guard ended,(!requireMovie || (movie && targets)),data[at...].allSatisfy({$0==0}) else{throw ModLoadError.unsupported}
     }
     static func relative(_ url:URL,base:URL,dlc:URL)throws->String {
         if url.path.hasPrefix(base.path+"/"){return String(url.path.dropFirst(base.path.count+1))}

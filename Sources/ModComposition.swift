@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import zlib
 import Darwin
 
 // Prepared packages are combined on the device. Original resources and package
@@ -23,6 +24,66 @@ enum ModComposition {
     }
     struct Receipt:Codable {let key:String;let files:[RuntimeMod.Check];let generated:[String]}
     static let revision="native-composition-10"
+    // A reused package UUID must never silently reassign scores to a different chart.
+    static func scoreDomain(_ items:[RuntimeMod])->String {
+        var rows = [String]()
+        for item in items.sorted(by:{$0.id.uuidString<$1.id.uuidString}) {
+            rows.append(item.id.uuidString)
+            for file in item.files.sorted(by:{$0.path<$1.path}) {
+                let p=file.path.lowercased()
+                if p.hasSuffix(".dsc") || p.hasSuffix("/pv_db.txt") || p.hasSuffix("/gm_pv_list_tbl.farc") {
+                    rows.append(p+"="+file.sha256)
+                }
+            }
+        }
+        return F.sha(Data(rows.joined(separator:"\n").utf8))
+    }
+    // Preserve the first UUID-based save. A changed chart set under the same
+    // UUID uses a sibling. Going back to the original chart restores its save.
+    static func scoreSave(root:URL, domain:String, readOnly:Bool)throws->URL {
+        let fm = FileManager.default
+        guard domain.utf8.count == 64,domain.allSatisfy({$0.isHexDigit}) else {throw ModLoadError.unsupported}
+        func verify(_ url:URL)throws->String? {
+            let file=url.appendingPathComponent("pjdv-scores.v1")
+            guard fm.fileExists(atPath:file.path) else {return nil}
+            let meta=try file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+            guard meta.isRegularFile==true,meta.isSymbolicLink != true,let n=meta.fileSize,
+                  n>=80,n<=80+4096*4596 else {throw ModLoadError.unsupported}
+            let bytes=try Data(contentsOf:file)
+            guard bytes.count==n,bytes.starts(with:[80,74,83,67,82,48,49,0]),
+                  let key=String(data:bytes[16..<80],encoding:.ascii),key.allSatisfy({$0.isHexDigit})
+                  else {throw ModLoadError.unsupported}
+            try bytes.withUnsafeBytes { (buf:UnsafeRawBufferPointer) in
+                func word(_ at:Int)->UInt32 { UInt32(littleEndian:buf.loadUnaligned(fromByteOffset:at,as:UInt32.self)) }
+                let count=Int(word(8))
+                guard n==80+count*4596,
+                    word(12)==crc32(0,buf.bindMemory(to:Bytef.self).baseAddress!+16,uInt(n-16))
+                    else {throw ModLoadError.unsupported}
+                var seen=Set<UInt32>()
+                for i in 0..<count {
+                    let id=word(80+4596*i)
+                    guard (1...24575).contains(id),seen.insert(id).inserted else {throw ModLoadError.unsupported}
+                }
+            }
+            return key
+        }
+        let marker=root.appendingPathComponent("song-domain.v1")
+        let primary=root.appendingPathComponent("GuestSave",isDirectory:true)
+        let old:String
+        if fm.fileExists(atPath:marker.path) {
+            old=try String(contentsOf:marker,encoding:.ascii)
+            guard old.utf8.count==64,old.allSatisfy({$0.isHexDigit}) else {throw ModLoadError.unsupported}
+        } else {
+            old=try verify(primary) ?? domain
+            if !readOnly {
+                try fm.createDirectory(at:root,withIntermediateDirectories:true)
+                try Data(old.utf8).write(to:marker,options:.atomic)
+            }
+        }
+        let destination = old==domain ? primary : root.appendingPathComponent("Versions/"+domain+"/GuestSave",isDirectory:true)
+        if let stored=try verify(destination),stored != domain {throw ModLoadError.unsupported}
+        return destination
+    }
     static func identity(_ items:[RuntimeMod])->String {
         let raw=items.map{$0.id.uuidString}.sorted().joined(separator:"\n")
         let h=F.sha(Data(raw.utf8));return String(h.prefix(32))
@@ -864,7 +925,7 @@ enum ModComposition {
                         guard d.filter({!$0.key.hasPrefix("pv_list.")})==before.filter({!$0.key.hasPrefix("pv_list.")}),
                               old.allSatisfy({ids[$0.key]==$0.value}) else {throw ModLoadError.unsupported}
                         for (id,row) in ids where old[id]==nil {
-                            guard (1...999).contains(id) else {throw ModLoadError.unsupported}
+                            guard (1...24575).contains(id) else {throw ModLoadError.unsupported}
                             if let previous=additions[id],previous != row {try fail(owners[id] ?? "MOD",pack.item.name)}
                             additions[id]=row;owners[id]=pack.item.name
                         }

@@ -14,6 +14,17 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 
 **Selected an XCI in LiveContainer, but PJDV can’t read it?** A player resolved this by installing PJDV directly on their device. First back up any saves you want to keep from LiveContainer. Download the original IPA from this project’s GitHub Releases, then sign and install it directly on your iPhone or iPad, for example with AltStore Classic. Open the newly installed **PJDV M39** from the Home Screen, go to **Game resources**, and select `prod.keys` and the same XCI again.
 
+## [0.3.0b10](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b10) · High song IDs, save profiles and chart fixes
+
+**Compatible song mods can keep their original IDs above 999.** When a library grows past 300 songs, extra tracks keep their best scores, maximum combos and completion rates in a separate file. The original save table stays the same size.
+
+- **Missing a score after switching mods?** Restore the same packs, chart versions and difficulty. Changing selection order keeps the same records. A different combination or a replacement chart can select a separate save. Back up your saves and original packs before updating.
+- **Completion rates** below 1% now display correctly in song selection. A saved 0.24% could previously appear as 4.00%. You do not need to replay the song.
+- **STRIKE 3 (PV 1380)** fixes a backwards lyric event in the two identified HARD and EXTREME chart files from EdenDarkPack. Notes and judgment timing are unchanged. If you have the older 24-song subset, reconvert the full original pack to include this song. Enable only one version at a time.
+- **Test scope** on an M3 Max Mac with JP 1.0.9 included two sampled libraries of 320 and 321 songs. In an isolated test profile, Worlders retained 766,070 points and 101.11% after restarting and switching back. STRIKE 3 scored 501,310 points and 101.16% in the other profile. Release builds discard AutoPlay scores. iPhone and iPad builds passed compilation. Full-song device tests are pending.
+
+Packs with custom gameplay, Windows plugins or conflicting song IDs still need separate compatibility work. Scores lost in older versions cannot be recovered automatically.
+
 ## [0.3.0b9](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b9) · Visual style selection and pipeline warm-up
 
 Choose **Game Settings → Visual style** in the launcher and start the game. In the in-game output menu, an arrow links the active style to the checked style for the next game launch. Switching styles preserves resolution, frame rate, MetalFX and HDR. Benchmark settings stay locked during a run.

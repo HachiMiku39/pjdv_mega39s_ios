@@ -24,6 +24,7 @@
 #include <sys/attr.h>
 #if defined(DM_GAME_M39)
 #include "pjdv_profile.inc"
+#include "pjdv_scores.inc"
 #include "pjdv_benchmark.h"
 #include "pjdv_bench_fd.h"
 #include "pjdv_mod_interface.inc"
@@ -716,6 +717,7 @@ HLE_FORCE("_ZN2nn2fs6CommitEPKc", "fsp-srv；事务式存档：工作目录整�
     uint64_t tc0 = clock_gettime_nsec_np(CLOCK_MONOTONIC), tw0 = atomic_exchange(&g_txn_first_ns, 0);
 #if defined(DM_GAME_M39)
     if(pjdv_profile_file(g_mnt[i].dir,g_mnt[i].commit))save_poison(errno);
+    int scoreError=score_stage(g_mnt[i].dir);if(scoreError)save_poison(scoreError);
 #endif
     for (int k = 0; k < 4; k++) if (g_dm_pre_commit_hook[k]) g_dm_pre_commit_hook[k](g_mnt[i].dir);
     uint64_t tc1 = clock_gettime_nsec_np(CLOCK_MONOTONIC);   // 写进工作目录的旁路文件随这次提交一起原子换入 | side files written into the working directory are swapped in atomically together with this commit

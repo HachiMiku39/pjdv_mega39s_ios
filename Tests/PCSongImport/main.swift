@@ -115,3 +115,38 @@ reject{_=try ModFormats.pairedFontMap(originalFont,source:fontFixture([65,65]),r
 reject{_=try ModFormats.pairedFontMap(Data(originalFont.prefix(20)),source:suppliedFont,required:[])}
 print("PASS: complete movie DSC; truncation/unknown opcode/New Classics target/time rewind/stage dependency rejection; structural song discovery; unsafe paths/executable rejection; cancellation; RGBA/BC3 thumbnail pixels/crop and malformed texture rejection")
 print("PASS: native DSC header, inactive difficulty placeholders, exact movie sibling fallback; supplied CJK map pairing, native-character/geometry preservation and missing/duplicate/truncated glyph rejection")
+// Only the initial zero branch on an otherwise supported movie is redundant.
+let prologue:[UInt32]=[0x12020220,1,0,4,0,0,14,1]
+let body:[UInt32]=[67,1,68,1,1,100,6,0,1,2,3,4,5,6,32,0]
+for head in [prologue, prologue+[25]] {
+    let unbranched=try PCSongConverter.checkedMovieChart(chart(head+[65,0]+body),infer:true)
+    require(unbranched==chart(head+body))
+    reject{_=try PCSongConverter.checkedMovieChart(chart(head+[65,1]+body),infer:true)}
+    reject{_=try PCSongConverter.checkedMovieChart(chart(head+[65,0,65,0]+body),infer:true)}
+    reject{_=try PCSongConverter.checkedMovieChart(chart(head+[65,0,0]),infer:true)}
+    reject{_=try PCSongConverter.checkedMovieChart(chart(head+body),infer:true)}
+}
+let versionRoot=root.appendingPathComponent("profiles")
+let versionA=String(repeating:"a",count:64),versionB=String(repeating:"b",count:64)
+let saveA=try ModComposition.scoreSave(root:versionRoot,domain:versionA,readOnly:false)
+let saveB=try ModComposition.scoreSave(root:versionRoot,domain:versionB,readOnly:false)
+require(saveA != saveB)
+require(try ModComposition.scoreSave(root:versionRoot,domain:versionA,readOnly:true)==saveA)
+try fm.createDirectory(at:saveA,withIntermediateDirectories:true)
+try Data(repeating:0,count:80).write(to:saveA.appendingPathComponent("pjdv-scores.v1"))
+reject{_=try ModComposition.scoreSave(root:versionRoot,domain:versionA,readOnly:false)}
+print("PASS: movie-only initial branch, unsupported branches rejected, changed chart separation and corrupt save guard")
+
+// Synthetic timing-only fixture. All intervening events must survive unchanged.
+let cue39:[UInt32]=[1,13009100,24,39,.max]
+let cue40:[UInt32]=[1,12709100,24,40,.max]
+let fillers:[UInt32]=[13029529,13064823,13082470].flatMap{[1,$0,6,0,0,0,0,0,0,0]}
+let end1380:[UInt32]=[1,13117764,32,0]
+let bad1380=chart([0x12020220]+cue39+cue40+fillers+end1380)
+reject{_=try PCSongConverter.checkedMovieChart(bad1380,infer:false,pvID:1380)}
+let repaired1380=try PCSongConverter.retimeLyric40(bad1380,word:6)
+try PCSongConverter.validateVideoChart(repaired1380)
+let moved40:[UInt32]=[1,13097300,24,40,.max]
+require(repaired1380==chart([0x12020220]+cue39+fillers+moved40+end1380))
+reject{_=try PCSongConverter.retimeLyric40(bad1380,word:7)}
+print("PASS: PV 1380 lyric event relocation, strict revision and rewind checks")

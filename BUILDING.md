@@ -201,3 +201,12 @@ sh Tests/run-mac-metalfx.sh
 xcrun swiftc Tests/MacSkinLighting/main.swift -o .build/Tests/SkinLighting
 MTL_DEBUG_LAYER=1 .build/Tests/SkinLighting "$MAC_APP/Contents/Resources/RendererAssets/MetalCache/b-pjdv-842acf8d7583"
 ```
+
+## 0.3.0b10 · 扩展曲目存档 / Extended song records
+
+日版 1.0.9 的成绩功能要求宿主与嵌入段配套。生成已验证模块的嵌入段时，给 `gen_guest_embed.py` 增加 `--song-records`。遇到未知布局请停止。常规构建保持 AutoPlay 临时档策略。
+
+For JP 1.0.9, build the host and embedded sections together. Pass `--song-records` to `gen_guest_embed.py` when generating sections for the verified modules. Stop on an unknown layout. Leave the disposable AutoPlay policy enabled in distribution builds.
+
+- `Tests/SongRecords/roundtrip.c` tests extended saves with synthetic data. Compile as described in the file and pass an empty temporary folder.
+- `Tests/SongRecords/selector_digits.py` tests the song selection display with Unicorn. It needs no game data.

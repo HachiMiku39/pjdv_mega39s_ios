@@ -182,11 +182,12 @@ enum PCModelConverter {
         let fm=FileManager.default;guard fm.fileExists(atPath:url.path) else {return []}
         return try fm.contentsOfDirectory(at:url,includingPropertiesForKeys:nil,options:.skipsHiddenFiles).sorted{$0.path<$1.path}
     }
-    static func baseline(base:URL,dlc:URL,progress:Progress)throws->Baseline {
+    static func baseline(base:URL,dlc:URL,progress:Progress,includeBones:Bool=false)throws->Baseline {
         let fm=FileManager.default,probe=try ModComposition.Worker(packs:[],base:base,dlc:dlc,output:base,progress:progress)
         let folders=try children(dlc).filter{try fm.attributesOfItem(atPath:$0.path)[.type] as? FileAttributeType == .typeDirectory}
         guard folders.count<=256 else {throw ModLoadError.limit}
         var urls=Set(probe.originals.values)
+        if includeBones {urls.insert(base.appendingPathComponent("rom/bone_data.bin"))}
         for root in [base]+folders {
             var roms=[root.appendingPathComponent("rom")]
             for folder in try children(root) where folder.lastPathComponent.hasPrefix("rom_") {
@@ -226,7 +227,8 @@ enum PCModelConverter {
         let events=ModInstallReporter(report);defer {events.flush()}
         events.update(.init(phase:"正在转换 MOD…",file:"",completed:0,total:0))
         let base=base.standardizedFileURL.resolvingSymlinksInPath(),dlc=dlc.standardizedFileURL.resolvingSymlinksInPath()
-        let snapshot=try baseline(base:base,dlc:dlc,progress:progress),id=try identity(candidate,snapshot)
+        let includeBones=candidate.profile.files.contains{$0.path=="rom/bone_data.bin"}
+        let snapshot=try baseline(base:base,dlc:dlc,progress:progress,includeBones:includeBones),id=try identity(candidate,snapshot)
         let receipt=RuntimeMod.Conversion(converter:revision,profile:candidate.profile.id,sourceSHA256:candidate.sourceSHA256,base:snapshot.base,dlc:snapshot.dlc,dlcFolders:snapshot.folders)
         if fm.fileExists(atPath:catalog.root.appendingPathComponent(id.uuidString).path) {
             guard let existing=try catalog.records().first(where:{$0.id==id}),existing.format=="pjdv-runtime-model-v1",
@@ -247,7 +249,7 @@ enum PCModelConverter {
         let worker=try ModComposition.Worker(packs:[pack],base:base,dlc:dlc,output:stage.appendingPathComponent("0"),progress:progress)
         try fm.createDirectory(at:worker.output,withIntermediateDirectories:true);try worker.build();try check(progress)
         // Catch replaced resources before publishing, not on the next launch.
-        guard try identity(candidate,baseline(base:base,dlc:dlc,progress:progress))==id else {throw ModPackageError.changedSource}
+        guard try identity(candidate,baseline(base:base,dlc:dlc,progress:progress,includeBones:includeBones))==id else {throw ModPackageError.changedSource}
         try fm.removeItem(at:input)
         let files=worker.records.sorted{$0.path<$1.path}.map{RuntimeMod.Check(path:"0/"+$0.path,bytes:$0.bytes,sha256:$0.sha256)}
         let item=RuntimeMod(format:draft.format,id:id,name:draft.name,notes:"",layers:["0"],baseChecks:draft.baseChecks,files:files,conversion:receipt)
@@ -339,7 +341,14 @@ enum PCModelConverter {
                 for r in costumes{while cosBefore.contains(next){next+=1};let old=try number(r,"id");guard cosMap[old]==nil,next<1023 else {throw ModLoadError.limit};cosMap[old]=next;next+=1}
                 for j in items.indices{items[j]["no"]=String(itemMap[try number(items[j],"no")]!);if let raw=items[j]["org_itm"],let n=Int(raw),let target=itemMap[n]{items[j]["org_itm"]=String(target)}}
                 for j in costumes.indices {
-                    costumes[j]["id"]=String(cosMap[try number(costumes[j],"id")]!);let count=try number(costumes[j],"item.length");guard count<=256 else {throw ModLoadError.limit}
+                    costumes[j]["id"]=String(cosMap[try number(costumes[j],"id")]!)
+                    var count=try number(costumes[j],"item.length")
+                    guard count<=256 else {throw ModLoadError.limit}
+                    // Some exported outfits list exactly three contiguous parts
+                    // and declare four. Never synthesize a fourth item or repair holes.
+                    if count==4,Set(costumes[j].keys)==["id","item.length","item.0","item.1","item.2"] {
+                        count=3;costumes[j]["item.length"]="3"
+                    }
                     for k in 0..<count{let key="item.\(k)",old=try number(costumes[j],key);guard let n=itemMap[old] ?? (before.contains(old) ? old:nil) else {throw ModLoadError.invalid};costumes[j][key]=String(n)}
                 }
                 itemMaps[chritm[i].name]=itemMap;costumeMaps[chritm[i].name]=cosMap;d=F.setGroup(F.setGroup(d,"item",items),"cos",costumes);chritm[i].data=try F.propertyData(d)
@@ -451,7 +460,23 @@ enum PCModelConverter {
                 try put(String(p.path.dropFirst(base.path.count+1)),F.changeStrings(original,changes))
             }
             for row in candidate.profile.files where !consumed.contains(row.path) {
-                if row.path=="rom/skin_param/mod_osage_setting.txt" {try put("rom_switch/rom/skin_param/osage_setting.txt",source(row.path))}
+                if row.path=="rom/bone_data.bin" {
+                    // An exporter may bundle the identical skeleton. Never
+                    // overlay global bones or accept a modified skeleton.
+                    guard let known=snapshot.base.first(where:{$0.path==row.path}),
+                        known.bytes==row.bytes,known.sha256==row.sha256 else{throw ModLoadError.unsupported}
+                    _=try source(row.path)
+                }
+                else if ["mod_obj_db","mod_tex_db"].contains(where:{ stem in
+                    let prefix="rom/objset/"+stem
+                    return row.path.hasPrefix(prefix+" - ") && row.path.hasSuffix(".bin") &&
+                        !row.path.dropFirst(prefix.count).contains("/") && consumed.contains(prefix+".bin")
+                }) {
+                    // Editor backups are outside the game's lookup names.
+                    // Only the validated canonical databases are used.
+                    consumed.insert(row.path)
+                }
+                else if row.path=="rom/skin_param/mod_osage_setting.txt" {try put("rom_switch/rom/skin_param/osage_setting.txt",source(row.path))}
                 else if streamsUnmodified(row.path){try copy(row.path,"rom_switch/"+row.path)}
                 else {throw ModLoadError.unsupported}
             }
