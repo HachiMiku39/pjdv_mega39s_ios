@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases</link>
     <description>PJDV M39 macOS updates</description>
     <item>
-      <title>PJDV M39 0.3.0b9</title>
-      <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b9</link>
-      <pubDate>Fri, 25 Dec 2026 14:46:16 GMT</pubDate>
-      <sparkle:version>9</sparkle:version>
-      <sparkle:shortVersionString>0.3.0b9</sparkle:shortVersionString>
+      <title>PJDV M39 0.3.0b10</title>
+      <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b10</link>
+      <pubDate>Sat, 26 Dec 2026 05:26:56 GMT</pubDate>
+      <sparkle:version>10</sparkle:version>
+      <sparkle:shortVersionString>0.3.0b10</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b9/PJDVM39-0.3.0b9-macOS.dmg" length="91665798" type="application/octet-stream" sparkle:edSignature="lbyjRob/fsC+BeTzhYz3v1irmCm5zIYFGPAx/bwMOO/YpMykg/njyiJHVMNuFI9bOwPHBEn+x5VpwizcRBkPCA=="></enclosure>
+      <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b10/PJDVM39-0.3.0b10-macOS.dmg" length="92642554" type="application/octet-stream" sparkle:edSignature="E/ZyTSHpqxaRkRK9DQlvLVx+Obs1br9oLf2bFDFX9Dofo07qm38KG96haHXeuaBh/IANxyC2kBMj/i0KhpvjBg=="></enclosure>
       <sparkle:deltas>
-        <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b9/PJDVM39-0.3.0b9-macOS-from-build8.delta" length="364599" type="application/octet-stream" sparkle:edSignature="Hw8/sX/eUaaHzEnYmjqyysn2aptf7jBS9NpGVeHYJ7UHxwZ9wnpaWSPVVGTX+3D5okh6JYMgp9SY3zgot9XGDw==" sparkle:deltaFrom="8"></enclosure>
+        <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b10/PJDVM39-0.3.0b10-macOS-from-build9.delta" length="401460" type="application/octet-stream" sparkle:edSignature="yTVyhulK58AUdYzt8rcLk9+3+/4+wrVWLlu1/cjX+j2sHRDJMF3lBwmo1LAmahNlU2IQd7zLOu0vCgQH8hAsCA==" sparkle:deltaFrom="9"></enclosure>
       </sparkle:deltas>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Y7hlJQG2Pth8OLGxlFOv8obOjeEasikCHVhJdsryMFeMwiVEsTLT82QKVgyK2ZONxEdm2xiMVjskMasr8wgxDg==
-length: 1646
+edSignature: dm+xjgYSx8Fq4fUBvJ1UgAVeG8Oe47CG7vdsgAZQcsuFvVCch5g6zL1ueg2dK5kRcLjPX+RU5+ujUXtDov4+Bg==
+length: 1654
 -->
