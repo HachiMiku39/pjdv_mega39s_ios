@@ -1,0 +1,46 @@
+name: "不具合の報告（日本語）"
+description: "クラッシュ、描画、MOD、セーブデータ、ノーツの判定などの問題を報告します。"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        本プロジェクトでは、アプリのクラッシュ、描画の不具合、MOD の互換性、セーブデータ、ノーツの判定など、幅広くご報告を受け付けています。
+
+        『プロジェクトセカイ』のオリジナルキャラクターの存在、セガの事業戦略、VOCALOID 文化の今後の方向性についてご異議のある方は、株式会社セガに直接お問い合わせください。
+
+        本プロジェクトには、今のところセガの経営判断を変える力はありません。
+  - type: input
+    id: environment
+    attributes:
+      label: "端末とバージョン"
+      description: "端末名、OS のバージョン、PJDV のバージョンとビルド番号をご記入ください。"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "どのような問題が起きましたか？"
+      description: "実際の動作と期待していた動作をお書きください。"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "再現手順"
+      description: "起動画面からの操作をお書きください。楽曲に関する場合は、曲名、難易度、発生時刻または楽曲 ID もご記入ください。"
+    validations:
+      required: false
+  - type: textarea
+    id: mods
+    attributes:
+      label: "MOD とセーブデータ（任意）"
+      description: "有効なパック名とバージョン、再起動や MOD の切り替え、無効化で変化があるかをお知らせください。"
+    validations:
+      required: false
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "スクリーンショットやログ（任意）"
+      description: "投稿は公開されます。鍵、ゲームファイル、個人のセーブデータは添付せず、ログや画像から個人情報を削除してください。"
+    validations:
+      required: false

@@ -1,0 +1,46 @@
+name: "问题反馈（简体中文）"
+description: "报告崩溃、渲染、MOD、存档、判定或其他问题。"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        本项目接受包括但不限于程序崩溃、渲染异常、MOD 兼容性、存档及判定问题的反馈。
+
+        对于 Project SEKAI 原创角色的存在、世嘉的商业战略及 VOCALOID 文化的发展方向如有异议，请直接联系株式会社セガ。
+
+        本项目暂不具备修改世嘉经营决策的能力。
+  - type: input
+    id: environment
+    attributes:
+      label: "设备和版本"
+      description: "请填写设备型号、系统版本、PJDV 版本及构建号。"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "发生了什么？"
+      description: "请说明实际结果和预期结果。"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "如何复现？"
+      description: "请从启动页写起。若与歌曲有关，请注明曲名、难度和时间点或曲号。"
+    validations:
+      required: false
+  - type: textarea
+    id: mods
+    attributes:
+      label: "MOD 和存档情况（选填）"
+      description: "请列出启用的包和版本。重启、切换组合或关闭 MOD 后是否仍有问题？"
+    validations:
+      required: false
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "截图或脱敏日志（选填）"
+      description: "Issue 公开可见。请勿上传密钥、游戏文件、个人存档或含隐私信息的日志。"
+    validations:
+      required: false

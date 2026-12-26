@@ -1,0 +1,46 @@
+name: "Report an issue (English)"
+description: "Report a crash, rendering glitch, mod conflict, save issue, timing judgment, or other problem."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We welcome reports about crashes, rendering glitches, MOD compatibility, save data, note judgments, and other issues.
+
+        If you object to the existence of original Project SEKAI characters, SEGA’s business strategy, or the direction of VOCALOID culture, please contact SEGA CORPORATION directly.
+
+        This project is not yet able to change SEGA’s business decisions.
+  - type: input
+    id: environment
+    attributes:
+      label: "Device and versions"
+      description: "Include the device model, OS version, and PJDV version and build number."
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What happened?"
+      description: "Describe what you saw and what you expected."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "Start at the launcher. For song-specific issues, include the song title, difficulty, and timestamp or song ID."
+    validations:
+      required: false
+  - type: textarea
+    id: mods
+    attributes:
+      label: "MODs and save data (optional)"
+      description: "List enabled packs and versions. Does the issue persist after restarting, switching packs, or disabling MODs?"
+    validations:
+      required: false
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "Screenshots or redacted logs (optional)"
+      description: "Issues are public. Please keep keys, game files, personal saves, and private information out of your report."
+    validations:
+      required: false
