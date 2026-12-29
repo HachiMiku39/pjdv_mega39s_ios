@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases</link>
     <description>PJDV M39 macOS updates</description>
     <item>
-      <title>PJDV M39 0.3.0b10</title>
-      <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b10</link>
-      <pubDate>Sat, 26 Dec 2026 05:26:56 GMT</pubDate>
-      <sparkle:version>10</sparkle:version>
-      <sparkle:shortVersionString>0.3.0b10</sparkle:shortVersionString>
+      <title>PJDV M39 0.3.0b11</title>
+      <link>https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b11</link>
+      <pubDate>Tue, 29 Dec 2026 15:55:09 GMT</pubDate>
+      <sparkle:version>11</sparkle:version>
+      <sparkle:shortVersionString>0.3.0b11</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b10/PJDVM39-0.3.0b10-macOS.dmg" length="92642554" type="application/octet-stream" sparkle:edSignature="E/ZyTSHpqxaRkRK9DQlvLVx+Obs1br9oLf2bFDFX9Dofo07qm38KG96haHXeuaBh/IANxyC2kBMj/i0KhpvjBg=="></enclosure>
+      <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b11/PJDVM39-0.3.0b11-macOS.dmg" length="91908111" type="application/octet-stream" sparkle:edSignature="sB7CqDiAT45AyY0yOQGZVCRvfZuUd2+KNUgWUvLo/O7tYpc08h9YUkJSIt1sOYlpa4VJzrOj5W7Z7CSZBOU/Aw=="></enclosure>
       <sparkle:deltas>
-        <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b10/PJDVM39-0.3.0b10-macOS-from-build9.delta" length="401460" type="application/octet-stream" sparkle:edSignature="yTVyhulK58AUdYzt8rcLk9+3+/4+wrVWLlu1/cjX+j2sHRDJMF3lBwmo1LAmahNlU2IQd7zLOu0vCgQH8hAsCA==" sparkle:deltaFrom="9"></enclosure>
+        <enclosure url="https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/download/v0.3.0b11/PJDVM39-0.3.0b11-macOS-from-build10.delta" length="467535" type="application/octet-stream" sparkle:edSignature="JVtz/d2bcXeQXTWr7EAl4Euvn9+FTPbM0lvwj8lH1qR2FQzNkE0ICThYrG/QhC7bhJfEs4uE/AXiodM8qvSpCA==" sparkle:deltaFrom="10"></enclosure>
       </sparkle:deltas>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: dm+xjgYSx8Fq4fUBvJ1UgAVeG8Oe47CG7vdsgAZQcsuFvVCch5g6zL1ueg2dK5kRcLjPX+RU5+ujUXtDov4+Bg==
-length: 1654
+edSignature: Wf+gjph8DmHuEB62QiE6PB+KjtQA6BiC52LOCAEm3djHpLtLzh5ZXb/Kpe6sEK434ajCj5Ste0H7Tkn+JXiPBQ==
+length: 1656
 -->
