@@ -17,6 +17,14 @@ BETTER THAN MOST OF APPS
 
 **通过 LiveContainer 启动后，选了 XCI 却读不到？** 有玩家在 iPhone／iPad 上遇到这一情况，改用独立安装后已解决。请先备份容器中需要保留的存档，从本项目的 GitHub Releases 下载原始 IPA，用自己的签名直接安装到设备（例如使用 AltStore Classic）。从主屏幕打开新安装的 **PJDV M39**，进入 **游戏资源**，重新选择 `prod.keys` 和同一份 XCI。
 
+## [0.3.0b11](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b11) · 多包合并与 iPad 导入修复
+
+**已适配的 X Song Pack 和 Electric Angel 可以一起加载了。** 在启动页的 Mod 管理中同时勾选两包，点「加载」。如果之前因为封面编号冲突而失败，更新后可以直接重试。
+
+- 合并封面图集和标题动画引用时，自动为重叠的图片分配空闲编号。保留歌曲 PV 编号和存档格式。遇到无法合并的内容，仍会提示冲突。
+- 修复 iPhone 和 iPad 从「文件」选包后，系统对同一目录返回不同路径导致的误拒。前台转换期间保持亮屏，并显示当前处理的视频文件。
+- **验证范围**　M4 iPad 从原有 10 包加入 Electric Angel，再加 PJSK 电影曲包，依次显示 11、12 包就绪。移除新增两包后恢复原来的 10 项。Mac 正反顺序合并双包，889 个输出文件的校验值及组合存档标识一致。此次验证止于启动准备，未复测整曲演奏或成绩写入。
+
 ## [0.3.0b10](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b10) · 高曲号、组合存档与谱面修复
 
 **已适配的 Mod 歌曲可以保留 1000 以上的原曲号。** 曲库超过 300 首时，新增曲目的最高分、最大连击和达成率写入独立的扩展记录，原版存档表保持原有大小。

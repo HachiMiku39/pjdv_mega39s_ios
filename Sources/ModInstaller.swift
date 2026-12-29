@@ -167,12 +167,11 @@ enum ModInstaller {
         }
         if isFolder {
             guard let enumerator=fm.enumerator(at:source,includingPropertiesForKeys:nil) else {throw ModPackageError.unknownStructure}
-            let prefix=source.standardizedFileURL.path+"/"
+            let paths=ModTreePaths(source)
             for case let item as URL in enumerator {
                 try check()
                 try autoreleasepool {
-                    guard item.standardizedFileURL.path.hasPrefix(prefix) else {throw ModPackageError.unsafePath}
-                    let relative=String(item.standardizedFileURL.path.dropFirst(prefix.count)), parts=try components(relative)
+                    let relative=try paths.relative(item), parts=try components(relative)
                     if ignored(parts) {enumerator.skipDescendants();return}
                     let before=try fm.attributesOfItem(atPath:item.path),type=before[.type] as? FileAttributeType
                     let target=parts.reduce(stage){$0.appendingPathComponent($1)}

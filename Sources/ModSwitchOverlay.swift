@@ -46,6 +46,7 @@ enum ModSwitchOverlay {
         let roots = try children(folder)
         guard !roots.isEmpty, roots.allSatisfy({ resourceRoots.contains($0.lastPathComponent) }),
               isRomFS || roots.contains(where: { $0.lastPathComponent.hasPrefix("rom_switch") }) else { return nil }
+        let layerPaths = ModTreePaths(folder)
         var files = [RuntimeMod.Check]()
         let binaryExtensions:Set<String> = ["dll","asi","exe","com","bat","cmd","dylib","so","elf","nso","nro","npdm","ips","pchtxt"]
         for root in roots {
@@ -62,7 +63,7 @@ enum ModSwitchOverlay {
                       !binaryExtensions.contains(file.pathExtension.lowercased()) else { return nil }
                 if meta.isDirectory == true { continue }
                 guard meta.isRegularFile == true else { throw ModPackageError.specialFile }
-                let rel = String(file.path.dropFirst(folder.path.count + 1))
+                let rel = try layerPaths.relative(file)
                 events.update(.init(phase:"正在识别 MOD…",file:rel,completed:0,total:0))
                 let row = try PCModelConverter.hash(file,progress:progress)
                 files.append(.init(path:"0/"+rel,bytes:row.bytes,sha256:row.sha256))
@@ -87,7 +88,7 @@ enum ModSwitchOverlay {
         let layer = scratch.appendingPathComponent("0")
         try fm.createDirectory(at:layer,withIntermediateDirectories:false)
         for root in roots {
-            let relative=String(root.path.dropFirst(package.root.path.count+1))
+            let relative=try ModTreePaths(package.root).relative(root)
             let to=scratch.lastPathComponent+"/0/"+root.lastPathComponent
             events.update(.init(phase:"正在转换 MOD…",file:relative,completed:0,total:0,
                                 destination:ModInstallUpdate.storePath(scratch.deletingLastPathComponent(),to)))

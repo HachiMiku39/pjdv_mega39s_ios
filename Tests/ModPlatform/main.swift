@@ -22,6 +22,33 @@ let inputs = try JSONDecoder().decode([Input].self, from: Data(contentsOf: URL(f
 let installed = URL(fileURLWithPath: arguments[1], isDirectory: true)
 precondition(!fm.fileExists(atPath: installed.path))
 try fm.createDirectory(at: installed, withIntermediateDirectories: true)
+// One URL spelling must be used for both checking and slicing. The
+// simulator does not always reproduce the iPad document container alias.
+let tree = ModTreePaths(installed.appendingPathComponent("Pack", isDirectory:true))
+let normalized = try tree.relative(installed.appendingPathComponent("Pack/./rom/曲名.txt"))
+precondition(normalized == "rom/曲名.txt")
+for bad in ["Pack", "Pack.copy/rom/data", "Pack/../outside.bin"] {
+    do {
+        _ = try tree.relative(installed.appendingPathComponent(bad))
+        fatalError("Unexpected path accepted: \(bad)")
+    } catch ModPackageError.unsafePath {}
+}
+// Even a link to another valid file inside the resource tree must not
+// silently change which database the converter binds to a package.
+do {
+    let folder = installed.appendingPathComponent("alias-check", isDirectory:true)
+    try fm.createDirectory(at:folder,withIntermediateDirectories:false)
+    defer { try? fm.removeItem(at:folder) }
+    let file = folder.appendingPathComponent("resource.bin")
+    try Data([1]).write(to:file)
+    _ = try ModTreePaths.unlinkedResource(file)
+    let link = folder.appendingPathComponent("redirect")
+    try fm.createSymbolicLink(at:link,withDestinationURL:file)
+    do {
+        _ = try ModTreePaths.unlinkedResource(link)
+        fatalError("Unexpected resource redirect")
+    } catch ModPackageError.unsafePath {}
+}
 var observations = [Observation]()
 
 for input in inputs {

@@ -460,6 +460,8 @@ final class ModImportController: UITableViewController, UIDocumentPickerDelegate
         panel.isModalInPresentation = true
         presenter.present(panel, animated: true)
         operation = progress
+        // Multi-song conversions can outlast the device's auto-lock interval.
+        DisplayActivity.keepAwake(true, for: progress)
         fraction = 0
         status = L("正在检查 MOD 结构…")
         updateBusyState()
@@ -538,6 +540,8 @@ final class ModImportController: UITableViewController, UIDocumentPickerDelegate
                 }
             }
             DispatchQueue.main.async { [weak self, weak sheet, access] in
+                // Release this operation's claim even if the presenter was dismissed.
+                DisplayActivity.keepAwake(false, for: progress)
                 guard let self, self.operation === progress else { return }
                 delivery.flush()
                 self.operation = nil
@@ -796,7 +800,15 @@ private final class ModInstallationController: UIViewController {
             }
             amountLabel.text = amount
         } else {
-            amountLabel.text = NumberFormatter.localizedString(from: NSNumber(value: fraction), number: .percent)
+            let percent = NumberFormatter.localizedString(from: NSNumber(value: fraction), number: .percent)
+            // Video progress applies to one input stream. Show which movie
+            // started when the percentage returns to zero for the next one.
+            if update.phase == "正在转换 MOD 视频…", !update.file.isEmpty {
+                let movie = Self.display((update.file as NSString).lastPathComponent)
+                amountLabel.text = movie + " · " + percent
+            } else {
+                amountLabel.text = percent
+            }
         }
     }
 

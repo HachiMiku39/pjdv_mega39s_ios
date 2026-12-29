@@ -11,9 +11,10 @@ enum PCSongConverter {
         guard let root=try PCModelConverter.packageRoot(installed,marker:"rom/mod_pv_db.txt",maximumDepth:4,progress:progress) else {return nil}
         var failure:Error?
         guard let it=fm.enumerator(at:root,includingPropertiesForKeys:nil,options:[],errorHandler:{_,e in failure=e;return false}) else{throw ModLoadError.invalid}
+        let paths=ModTreePaths(root)
         var inputs=[(String,URL)](),total:UInt64=0
         for case let url as URL in it {
-            try PCModelConverter.check(progress);let rel=String(url.path.dropFirst(root.path.count+1)),parts=rel.split(separator:"/")
+            try PCModelConverter.check(progress);let rel=try paths.relative(url),parts=rel.split(separator:"/")
             if parts.contains(where:{$0.hasPrefix("._") || $0==".DS_Store" || $0=="__MACOSX"}){it.skipDescendants();continue}
             let a=try fm.attributesOfItem(atPath:url.path),type=a[.type] as? FileAttributeType
             if type == .typeDirectory{continue};guard type == .typeRegular else{throw ModPackageError.specialFile}
@@ -39,7 +40,7 @@ enum PCSongConverter {
         return .init(root:root,profile:.init(id:profile,name:name,files:checks),sourceSHA256:F.sha(Data(raw.utf8)))
     }
     static func convert(_ candidate:PCModelConverter.Candidate,base baseURL:URL,dlc dlcURL:URL,catalog:RuntimeModCatalog,progress:Progress,report:((ModInstallUpdate)->Void)?=nil)throws->PCModelConverter.Outcome {
-        let base=baseURL.standardizedFileURL.resolvingSymlinksInPath(),dlc=dlcURL.standardizedFileURL.resolvingSymlinksInPath()
+        let base=baseURL.resolvingSymlinksInPath().standardizedFileURL,dlc=dlcURL.resolvingSymlinksInPath().standardizedFileURL
         let fm=FileManager.default;try PCModelConverter.check(progress)
         let events=ModInstallReporter(report);defer {events.flush()}
         events.update(.init(phase:"正在转换 MOD…",file:"",completed:0,total:0))
@@ -48,10 +49,11 @@ enum PCSongConverter {
         var urls=snapshot.urls,baseRows=snapshot.base
         for folder in folders {
             for file in ["pv_db.txt","gm_pv_list_tbl.farc","fontmap.farc"] {
-                let p=folder.appendingPathComponent("rom/"+file)
+                let p=folder.appendingPathComponent("rom/"+file).standardizedFileURL
                 if fm.fileExists(atPath:p.path),!urls.contains(p) {
+                    let relative = try ModTreePaths(base).relative(ModTreePaths.unlinkedResource(p))
                     let h=try PCModelConverter.hash(p,progress:progress);guard h.bytes<=8*1024*1024 else{throw ModLoadError.limit}
-                    urls.append(p);baseRows.append(.init(path:String(p.path.dropFirst(base.path.count+1)),bytes:h.bytes,sha256:h.sha256))
+                    urls.append(p);baseRows.append(.init(path:relative,bytes:h.bytes,sha256:h.sha256))
                 }
             }
         }

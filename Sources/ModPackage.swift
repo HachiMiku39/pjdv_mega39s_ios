@@ -53,6 +53,35 @@ struct ModZIPEntry {
     let localOffset: UInt64
     let directoryOffset: UInt64
 }
+// Use one spelling for the directory, the containment check and the slice.
+// iPadOS may enumerate /var/... URLs under a resolved /private/var/... root.
+// Do not resolve a child symlink here. The caller must still check its type.
+struct ModTreePaths {
+    private let prefix: String
+    init(_ directory: URL) {
+        let path = directory.standardizedFileURL.path
+        prefix = path == "/" ? "/" : path + "/"
+    }
+    // Normalize ancestor aliases on both sides, while refusing a redirect
+    // from any file or directory inside the resource tree.
+    static func unlinkedResource(_ entry: URL) throws -> URL {
+        let path = entry.standardizedFileURL
+        guard path.isFileURL, path.resolvingSymlinksInPath().standardizedFileURL.path == path.path else {
+            throw ModPackageError.unsafePath
+        }
+        return path
+    }
+    func relative(_ entry: URL) throws -> String {
+        let path = entry.standardizedFileURL.path
+        guard entry.isFileURL, path.hasPrefix(prefix), path != prefix else {
+            throw ModPackageError.unsafePath
+        }
+        let result = String(path.dropFirst(prefix.count))
+        guard !result.isEmpty else { throw ModPackageError.unsafePath }
+        return result
+    }
+}
+
 struct ModDirectoryIndex {
     private var paths = [String: String]()
     private var files = Set<String>(), directories = Set<String>()
@@ -170,7 +199,7 @@ enum ModPackageInspector {
         var enumerationError: Error?
         guard let iterator = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey,.isDirectoryKey,.isSymbolicLinkKey,.fileSizeKey],
             options: [], errorHandler: { _, error in enumerationError=error; return false }) else { throw ModPackageError.unknownStructure }
-        let prefix = root.standardizedFileURL.path + "/"
+        let paths = ModTreePaths(root)
         var index = ModDirectoryIndex(), count = 0
         index.seedTitle(root.lastPathComponent)
         if root.lastPathComponent.lowercased() == "romfs" { index.seedTitle(root.deletingLastPathComponent().lastPathComponent) }
@@ -179,9 +208,7 @@ enum ModPackageInspector {
             count += 1
             guard count <= ModDirectoryIndex.maximumEntries else { throw ModPackageError.limitExceeded }
             try autoreleasepool {
-                let path = url.standardizedFileURL.path
-                guard path.hasPrefix(prefix) else { throw ModPackageError.unsafePath }
-                let relative = String(path.dropFirst(prefix.count))
+                let relative = try paths.relative(url)
                 if relative.split(separator: "/").contains(where: { $0 == "__MACOSX" || $0.hasPrefix("._") || $0 == ".DS_Store" }) { iterator.skipDescendants(); return }
                 let attr = try fm.attributesOfItem(atPath: url.path)
                 let type = attr[.type] as? FileAttributeType
@@ -600,16 +627,14 @@ struct RuntimeModCatalog {
         guard let iterator = fm.enumerator(at: source, includingPropertiesForKeys: nil, options: [], errorHandler: { _, error in
             enumerationError = error; return false
         }) else { throw ModPackageError.invalidRecord }
-        let prefix = source.standardizedFileURL.path + "/"
+        let paths = ModTreePaths(source)
         for case let url as URL in iterator {
             if progress.isCancelled { throw ModPackageError.cancelled }
-            let path = url.standardizedFileURL.path
-            guard path.hasPrefix(prefix) else { throw ModPackageError.unsafePath }
-            let relative = String(path.dropFirst(prefix.count))
+            let relative = try paths.relative(url)
             if relative.split(separator:"/").contains(where: { $0.hasPrefix("._") || $0 == ".DS_Store" || $0 == "__MACOSX" }) {
                 iterator.skipDescendants(); continue
             }
-            let type = try fm.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+            let type = try fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
             if type == .typeDirectory { continue }
             guard type == .typeRegular, expected.contains(relative), actual.insert(relative).inserted else { throw ModPackageError.invalidRecord }
             guard actual.count <= 50001 else { throw ModPackageError.limitExceeded }

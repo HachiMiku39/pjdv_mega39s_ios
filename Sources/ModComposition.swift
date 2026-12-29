@@ -20,10 +20,11 @@ enum ModComposition {
         var objectHashes=[String:String](),textureHashes=[Int:String]()
         var ambiguousTextures=Set<Int>()
         var ignoredFiles=Set<String>()
+        var spriteSetMap=[Int:Int]()
         init(_ item:RuntimeMod,_ files:[String:File]){self.item=item;self.files=files}
     }
     struct Receipt:Codable {let key:String;let files:[RuntimeMod.Check];let generated:[String]}
-    static let revision="native-composition-10"
+    static let revision="native-composition-11"
     // A reused package UUID must never silently reassign scores to a different chart.
     static func scoreDomain(_ items:[RuntimeMod])->String {
         var rows = [String]()
@@ -188,6 +189,7 @@ enum ModComposition {
             var roots=[base]
             roots += ((try? fm.contentsOfDirectory(at:dlc,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)) ?? []).filter{(try? $0.resourceValues(forKeys:[.isDirectoryKey]).isDirectory)==true}
             for root in roots {
+                let rootPaths = ModTreePaths(root)
                 var roms=[root.appendingPathComponent("rom")]
                 for folder in (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)) ?? [] where folder.lastPathComponent.hasPrefix("rom_") {
                     roms.append(folder.appendingPathComponent("rom"))
@@ -199,7 +201,10 @@ enum ModComposition {
                     var paths=(try? fm.contentsOfDirectory(at:rom,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)) ?? []
                     paths += ((try? fm.contentsOfDirectory(at:rom.appendingPathComponent("objset"),includingPropertiesForKeys:nil,options:.skipsHiddenFiles)) ?? [])
                     for p in paths where p.lastPathComponent.hasSuffix("chritm_prop.farc") || p.lastPathComponent.hasSuffix("module_tbl.farc") || p.lastPathComponent=="gm_customize_item_tbl.farc" || p.lastPathComponent.hasSuffix("obj_db.bin") || p.lastPathComponent.hasSuffix("tex_db.bin") {
-                        let rel=String(p.path.dropFirst(root.path.count+1));if let previous=originals[rel],previous != p {throw ModLoadError.invalid};originals[rel]=p
+                        let rel = try rootPaths.relative(p)
+                        let file = p.standardizedFileURL
+                        if let previous = originals[rel], previous.path != file.path { throw ModLoadError.invalid }
+                        originals[rel] = file
                     }
                 }
             }
@@ -247,6 +252,7 @@ enum ModComposition {
             try modules();progress.completedUnitCount=4
             try accessories();try stringTables();progress.completedUnitCount=5
             try sprites();progress.completedUnitCount=6
+            try songRegistries()
             try settings();try moviePlaylists();progress.completedUnitCount=7
             try remainder();progress.completedUnitCount=8
         }
@@ -710,14 +716,30 @@ enum ModComposition {
             }
             // Song cover sets can extend an existing set; merge only the member
             // delta, retaining all original IDs and image indices.
-            for pack in packs {
+            // A prepared song pack may contain a complete replacement atlas. Keep the
+            // largest one as a seed and append deltas from the others, including DLC
+            // registry aliases. Sort independently of selection order.
+            var sizes=[UUID:Int]()
+            for pack in packs where pack.item.format=="pjdv-runtime-mod-v1" &&
+                pack.files["rom_switch/rom/pv_db.txt"] != nil &&
+                pack.files["rom_switch/rom/2d/spr_sel_pvtmb.farc"] != nil {
+                guard let db=pack.files["rom_switch/rom/2d/spr_db.bin"],
+                      let sheet=try F.sprites(F.read(db.url)).first(where:{$0.name=="SPR_SEL_PVTMB"}) else{throw ModLoadError.invalid}
+                sizes[pack.item.id]=sheet.members.count
+            }
+            let ordered=packs.sorted { a,b in
+                let x=sizes[a.item.id] ?? -1,y=sizes[b.item.id] ?? -1
+                return x==y ? a.item.id.uuidString<b.item.id.uuidString : x>y
+            }
+            let extraSheets=Set(ordered.filter{sizes[$0.item.id] != nil}.dropFirst().map{$0.item.id})
+            for pack in (sizes.count>1 ? ordered:packs) {
                 var seen=[String:F.SpriteSet]()
                 var spriteArchives=Set<String>()
                 for rel in pack.files.keys.sorted() where rel.hasSuffix("/2d/spr_db.bin") {
                     let prior=Dictionary(uniqueKeysWithValues:(spriteBase[rel] ?? []).map{($0.name,$0)})
                     for row in try F.sprites(F.read(pack.files[rel]!.url)) {
                         spriteArchives.insert((row.file as NSString).deletingPathExtension+".farc")
-                        if pack.item.format=="pjdv-runtime-song-v1",row.name=="SPR_SEL_PVTMB",row != prior[row.name] {
+                        if pack.item.format=="pjdv-runtime-song-v1" || extraSheets.contains(pack.item.id),row.name=="SPR_SEL_PVTMB",row != prior[row.name] {
                             let archive=(rel as NSString).deletingLastPathComponent+"/"+(row.file as NSString).deletingPathExtension+".farc"
                             if pack.files[archive] != nil {videoThumbnails[rel,default:[]].append((pack,row))}
                             else {
@@ -756,7 +778,14 @@ enum ModComposition {
                         }
                         row=current
                     } else {
+                        let sourceID=row.id
                         if usedSets.contains(row.id){while usedSets.contains(nextSet){nextSet+=1};row.id=nextSet;nextSet+=1};usedSets.insert(row.id)
+                        let songSet = sizes[pack.item.id] != nil &&
+                            name.range(of:#"^SPR_(SEL|GAM)_PV[0-9]+$"#,options:.regularExpression) != nil
+                        if row.id != sourceID {
+                            if let previous=pack.spriteSetMap[sourceID],previous != row.id {throw ModLoadError.invalid}
+                            pack.spriteSetMap[sourceID]=row.id
+                        }
                         // Unknown collisions require a converter that also
                         // rewrites the payload's references, never last-wins.
                         // Names may alias several IDs across atlases; indices
@@ -765,7 +794,7 @@ enum ModComposition {
                         for i in row.members.indices {
                             let member=row.members[i]
                             if let prior=memberNamesByID[member.id],prior != member.name {
-                                guard pack.item.format=="pjdv-runtime-song-v1" else{throw ModLoadError.conflict(pack.item.name)}
+                                guard pack.item.format=="pjdv-runtime-song-v1" || songSet else{throw ModLoadError.conflict(pack.item.name)}
                                 while usedMembers.contains(nextMember){nextMember+=1};row.members[i].id=nextMember;nextMember+=1
                             }
                             usedMembers.insert(row.members[i].id)
@@ -811,7 +840,7 @@ enum ModComposition {
                       before.members.allSatisfy({expanded.members.contains($0)}) else{throw ModLoadError.unsupported}
                 var seed:File?
                 var owner=""
-                for pack in packs where pack.item.format != "pjdv-runtime-song-v1" {
+                for pack in packs where pack.item.format != "pjdv-runtime-song-v1" && !extraSheets.contains(pack.item.id) {
                     guard let file=pack.files[archive] else{continue}
                     guard let db=pack.files[registry],
                           let declared=try F.sprites(F.read(db.url)).first(where:{$0.name==expanded.name}),
@@ -845,7 +874,11 @@ enum ModComposition {
                         let position=try payload.add(from:source,index:member.index,name:source.names[member.index],texturePrefix:"PJDV_"+String(pack.item.id.uuidString.prefix(8))+"_")
                         // Match the texture label written into the SPR payload;
                         // a different DB name leaves a registered sprite blank.
-                        let textureName="SPRTEX_SEL_PVTMB_"+payload.textureNames[textureIndex]
+                        var textureName="SPRTEX_SEL_PVTMB_"+payload.textureNames[textureIndex]
+                        if row.members.contains(where:{$0.name==textureName}) {
+                            textureName += "_"+String(position)
+                            payload.textureNames[textureIndex] += "_"+String(position)
+                        }
                         for (name,index,isTexture) in [(member.name,position,false),(textureName,textureIndex,true)] {
                             let id:Int
                             if let existing=members[name]{id=existing.id}
@@ -873,6 +906,114 @@ enum ModComposition {
                 guard Set(rows.map(\.id)).count==rows.count else {throw ModLoadError.conflict("角色图片")}
                 var ids=[Int:String]();for row in rows{for member in row.members{if let old=ids[member.id],old != member.name{throw ModLoadError.conflict("角色图片")};ids[member.id]=member.name}}
                 try write(rel,F.spriteData(rows));handled.insert(rel)
+            }
+        }
+        // Only combine complete, additive Switch registries. Never use the last
+        // file in the selection to resolve an unknown binary conflict.
+        func songRegistries()throws {
+            for rel in Set(packs.flatMap{$0.files.keys}).sorted() {
+                let aet=rel.hasSuffix("/2d/aet_db.bin")
+                guard aet || rel.hasSuffix("/stage_data.bin") || rel.hasSuffix("/rob/mot_db.farc") ||
+                      rel.hasSuffix("/auth_3d/auth_3d_db.bin") else {continue}
+                let sources=packs.compactMap{pack in pack.files[rel].map{(pack,$0)}}
+                guard Set(sources.map{$0.1.check.sha256}).count>1 ||
+                    (aet && sources.contains(where:{!$0.0.spriteSetMap.isEmpty})) else {continue}
+                guard let path=try original(rel) else {continue}
+                try check()
+                let base=try F.read(path),hash=F.sha(base)
+                let patches=sources.filter{$0.1.check.sha256 != hash}
+                guard !patches.isEmpty,patches.allSatisfy({$0.0.files["rom_switch/rom/pv_db.txt"] != nil}) else{continue}
+                let key=patches.map{$0.0.item.name}.joined(separator:"、")
+                let conflict=ModLoadError.conflict(key)
+                let result:Data
+                if aet {
+                    var rows=try F.animations(base)
+                    let baseline=rows
+                    var ids=Set(rows.map(\.id)),names=Set(rows.map(\.name)),members=Set(rows.flatMap{$0.members.map(\.id)})
+                    for (pack,file) in patches {
+                        let input=try F.animations(F.read(file.url))
+                        guard input.starts(with:baseline) else {throw conflict}
+                        for var row in input.dropFirst(baseline.count) {
+                            guard ids.insert(row.id).inserted,names.insert(row.name).inserted else {throw conflict}
+                            for m in row.members where !members.insert(m.id).inserted {throw conflict}
+                            row.sprite=pack.spriteSetMap[row.sprite] ?? row.sprite
+                            rows.append(row)
+                        }
+                    }
+                    result=try F.animationData(rows)
+                } else if rel.hasSuffix("/stage_data.bin") {
+                    var stages=try F.StageTable(base)
+                    for (pack,file) in patches {
+                        let raw=try F.read(file.url)
+                        try stages.append(raw,remapped:stage(raw,pack),conflict:conflict)
+                    }
+                    result=try stages.data()
+                } else if rel.hasSuffix("/rob/mot_db.farc") {
+                    var blocks=try F.archive(base)
+                    guard blocks.count==1,blocks[0].name=="mot_db.bin" else {throw conflict}
+                    var motion=try F.Motions(blocks[0].data)
+                    let count=motion.rows.count
+                    var ids=Set(motion.rows.map(\.id)),names=Set(motion.rows.map(\.name))
+                    var actions=Set(motion.rows.flatMap{$0.entries.map(\.id)})
+                    for (_,file) in patches {
+                        let input=try F.archive(F.read(file.url))
+                        guard input.count==1,input[0].name==blocks[0].name else {throw conflict}
+                        let delta=try F.Motions(input[0].data)
+                        guard delta.bones==motion.bones,delta.rows.starts(with:motion.rows.prefix(count)) else{throw conflict}
+                        for row in delta.rows.dropFirst(count) {
+                            guard ids.insert(row.id).inserted,names.insert(row.name).inserted else {throw conflict}
+                            for entry in row.entries where !actions.insert(entry.id).inserted {throw conflict}
+                            motion.rows.append(row)
+                        }
+                    }
+                    blocks[0].data=try motion.data();result=try F.archiveData(blocks)
+                } else {
+                    var hasMax=false
+                    func parse(_ bytes:Data)throws->Props {
+                        var props=try F.properties(bytes)
+                        if let maximum=props.removeValue(forKey:"uid.max") {
+                            guard let length=props["uid.length"].flatMap(Int.init),length>0,maximum==String(length-1) else{throw conflict}
+                            hasMax=true
+                        }
+                        return props
+                    }
+                    let d=try parse(base)
+                    func rows(_ dict:Props,_ prefix:String)throws->[Props] {
+                        let values=F.group(dict,prefix)
+                        guard dict[prefix+".length"]==String(values.count),
+                              F.setGroup(dict,prefix,values)==dict else{throw conflict}
+                        return values
+                    }
+                    let originalCats=try rows(d,"category"),originalUID=try rows(d,"uid")
+                    var cats=originalCats,uid=originalUID
+                    var byName=[String:Props]()
+                    for cat in cats {guard let name=cat["value"] else{throw conflict};byName[name]=cat}
+                    func hole(_ i:Int)->Props {["value":"D PJDV_UNUSED_"+String(i)]}
+                    for (_,file) in patches {
+                        let source=try parse(F.read(file.url))
+                        let c=try rows(source,"category"),u=try rows(source,"uid")
+                        guard c.starts(with:originalCats),u.starts(with:originalUID),
+                              F.setGroup(F.setGroup(d,"category",c),"uid",u)==source else{throw conflict}
+                        for cat in c.dropFirst(originalCats.count) {
+                            guard let name=cat["value"] else{throw conflict}
+                            if let old=byName[name] {guard old==cat else{throw conflict}}
+                            else {byName[name]=cat;cats.append(cat)}
+                        }
+                        // Stage files use the UID as an absolute array index.
+                        // Only the converter's explicit unused slots may be filled.
+                        for i in originalUID.count..<u.count {
+                            let blank=hole(i)
+                            if i==uid.count {uid.append(blank)}
+                            if u[i]==blank {continue}
+                            guard uid[i]==blank || uid[i]==u[i] else {throw conflict}
+                            uid[i]=u[i]
+                        }
+                    }
+                    var merged=F.setGroup(F.setGroup(d,"category",cats),"uid",uid)
+                    if hasMax {merged["uid.max"]=String(uid.count-1)}
+                    result=try F.propertyData(merged,header:true)
+                }
+                try write(rel,result);handled.insert(rel)
             }
         }
         func moviePlaylists()throws {

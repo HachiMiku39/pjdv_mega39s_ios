@@ -17,7 +17,7 @@ enum ModPlatformAnalyzer {
             throw ModPackageError.specialFile
         }
         let root = root.standardizedFileURL.resolvingSymlinksInPath()
-        let prefix = root.path + "/"
+        let paths = ModTreePaths(root)
         var enumerationError: Error?
         guard let iterator = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
                                            options: [], errorHandler: { _, error in enumerationError = error; return false }) else {
@@ -29,7 +29,7 @@ enum ModPlatformAnalyzer {
             entryCount += 1
             guard entryCount <= 50_000 else { throw ModPackageError.limitExceeded }
             try autoreleasepool {
-                guard url.path.hasPrefix(prefix) else { throw ModPackageError.unsafePath }
+                let path = try paths.relative(url)
                 let name = url.lastPathComponent
                 if name == "__MACOSX" || name == ".DS_Store" || name.hasPrefix("._") {
                     iterator.skipDescendants()
@@ -39,7 +39,6 @@ enum ModPlatformAnalyzer {
                 guard kind.isSymbolicLink != true else { throw ModPackageError.specialFile }
                 if kind.isDirectory == true { return }
                 guard kind.isRegularFile == true else { throw ModPackageError.specialFile }
-                let path = String(url.path.dropFirst(prefix.count))
                 nameBytes += path.utf8.count
                 guard nameBytes <= 8*1024*1024 else { throw ModPackageError.limitExceeded }
                 files.append(path)

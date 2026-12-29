@@ -14,6 +14,14 @@ Choose a version on [GitHub Releases](https://github.com/HachiMiku39/pjdv_mega39
 
 **Selected an XCI in LiveContainer, but PJDV can’t read it?** A player resolved this by installing PJDV directly on their device. First back up any saves you want to keep from LiveContainer. Download the original IPA from this project’s GitHub Releases, then sign and install it directly on your iPhone or iPad, for example with AltStore Classic. Open the newly installed **PJDV M39** from the Home Screen, go to **Game resources**, and select `prod.keys` and the same XCI again.
 
+## [0.3.0b11](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b11) · Mod combinations and iPad imports
+
+**The adapted X Song Pack and Electric Angel can now load together.** Select both in the launcher's Mod manager and choose Load. If cover IDs blocked this combination before, retry after updating.
+
+- The merger assigns unused IDs to colliding images and updates the matching title animation references. Song PV IDs and the save format are unchanged. Incompatible content still reports a conflict.
+- Fixed a false rejection when Files on iPhone or iPad returned two paths to the same folder. Foreground conversion keeps the screen awake and shows which video is being processed.
+- **Test coverage**　On an M4 iPad, adding Electric Angel to ten packs, then adding the PJSK movie pack, showed 11 and 12 packs ready. Removing both restored the original ten selections. On Mac, both selection orders produced identical hashes for all 889 files and the same save profile ID. Testing stopped at launch readiness. Full songs and score writes were not retested.
+
 ## [0.3.0b10](https://github.com/HachiMiku39/pjdv_mega39s_ios/releases/tag/v0.3.0b10) · High song IDs, save profiles and chart fixes
 
 **Compatible song mods can keep their original IDs above 999.** When a library grows past 300 songs, extra tracks keep their best scores, maximum combos and completion rates in a separate file. The original save table stays the same size.

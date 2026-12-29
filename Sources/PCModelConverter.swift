@@ -84,10 +84,10 @@ enum PCModelConverter {
         guard let root=try packageRoot(installed,marker:"rom/mod_gm_module_tbl.farc",maximumDepth:1,progress:progress) else {return nil}
         var actual=[String:URL](),failure:Error?
         guard let it=fm.enumerator(at:root,includingPropertiesForKeys:nil,options:[],errorHandler:{_,e in failure=e;return false}) else {throw ModLoadError.invalid}
-        let prefix=root.path+"/"
+        let paths=ModTreePaths(root)
         for case let url as URL in it {
-            try check(progress);guard url.standardizedFileURL.path.hasPrefix(prefix) else {throw ModPackageError.unsafePath}
-            let rel=String(url.path.dropFirst(prefix.count)),parts=rel.split(separator:"/")
+            try check(progress)
+            let rel=try paths.relative(url),parts=rel.split(separator:"/")
             if parts.contains(where:{$0.hasPrefix("._") || $0==".DS_Store" || $0=="__MACOSX"}){it.skipDescendants();continue}
             let type=try fm.attributesOfItem(atPath:url.path)[.type] as? FileAttributeType
             if type == .typeDirectory {continue};guard type == .typeRegular else {throw ModPackageError.specialFile}
@@ -128,9 +128,10 @@ enum PCModelConverter {
             guard fm.fileExists(atPath:root.appendingPathComponent(path).path) else{throw ModLoadError.unsupported}
         }
         guard let it=fm.enumerator(at:root,includingPropertiesForKeys:nil) else{throw ModLoadError.invalid}
+        let paths=ModTreePaths(root)
         var inputs=[(String,URL,UInt64)](),total:UInt64=0
         for case let url as URL in it {
-            try check(progress);let rel=String(url.path.dropFirst(root.path.count+1)),parts=rel.split(separator:"/")
+            try check(progress);let rel=try paths.relative(url),parts=rel.split(separator:"/")
             if parts.contains(where:{$0.hasPrefix("._") || $0==".DS_Store" || $0=="__MACOSX"}){it.skipDescendants();continue}
             let a=try fm.attributesOfItem(atPath:url.path),type=a[.type] as? FileAttributeType
             if type == .typeDirectory{continue};guard type == .typeRegular else{throw ModPackageError.specialFile}
@@ -183,6 +184,7 @@ enum PCModelConverter {
         return try fm.contentsOfDirectory(at:url,includingPropertiesForKeys:nil,options:.skipsHiddenFiles).sorted{$0.path<$1.path}
     }
     static func baseline(base:URL,dlc:URL,progress:Progress,includeBones:Bool=false)throws->Baseline {
+        let base=base.standardizedFileURL,dlc=dlc.standardizedFileURL
         let fm=FileManager.default,probe=try ModComposition.Worker(packs:[],base:base,dlc:dlc,output:base,progress:progress)
         let folders=try children(dlc).filter{try fm.attributesOfItem(atPath:$0.path)[.type] as? FileAttributeType == .typeDirectory}
         guard folders.count<=256 else {throw ModLoadError.limit}
@@ -204,8 +206,9 @@ enum PCModelConverter {
             }
         }
         guard urls.count<=2048 else {throw ModLoadError.limit};var a=[RuntimeMod.Check](),b=[RuntimeMod.Check]()
-        for url in urls.sorted(by:{$0.path<$1.path}) {
-            guard url.resolvingSymlinksInPath()==url else {throw ModPackageError.unsafePath}
+        let canonical = try Set(urls.map { try ModTreePaths.unlinkedResource($0).path })
+        let resources = canonical.sorted().map { URL(fileURLWithPath:$0, isDirectory:false) }
+        for url in resources {
             let attrs=try fm.attributesOfItem(atPath:url.path);guard (attrs[.size] as? NSNumber)?.uint64Value ?? UInt64.max<=8*1024*1024 else {throw ModLoadError.limit}
             let h=try hash(url,progress:progress)
             if url.path.hasPrefix(base.path+"/"){a.append(.init(path:String(url.path.dropFirst(base.path.count+1)),bytes:h.bytes,sha256:h.sha256))}
@@ -213,7 +216,7 @@ enum PCModelConverter {
             else {throw ModPackageError.unsafePath}
         }
         guard !a.isEmpty else {throw ModLoadError.invalid}
-        return .init(base:a.sorted{$0.path<$1.path},dlc:b.sorted{$0.path<$1.path},folders:folders.map(\.lastPathComponent).sorted(),urls:urls.sorted{$0.path<$1.path})
+        return .init(base:a.sorted{$0.path<$1.path},dlc:b.sorted{$0.path<$1.path},folders:folders.map(\.lastPathComponent).sorted(),urls:resources)
     }
     static func identity(_ c:Candidate,_ b:Baseline)throws->UUID {
         let receipt=RuntimeMod.Conversion(converter:revision,profile:c.profile.id,sourceSHA256:c.sourceSHA256,base:b.base,dlc:b.dlc,dlcFolders:b.folders)
@@ -226,7 +229,7 @@ enum PCModelConverter {
         let fm=FileManager.default;try check(progress)
         let events=ModInstallReporter(report);defer {events.flush()}
         events.update(.init(phase:"正在转换 MOD…",file:"",completed:0,total:0))
-        let base=base.standardizedFileURL.resolvingSymlinksInPath(),dlc=dlc.standardizedFileURL.resolvingSymlinksInPath()
+        let base=base.resolvingSymlinksInPath().standardizedFileURL,dlc=dlc.resolvingSymlinksInPath().standardizedFileURL
         let includeBones=candidate.profile.files.contains{$0.path=="rom/bone_data.bin"}
         let snapshot=try baseline(base:base,dlc:dlc,progress:progress,includeBones:includeBones),id=try identity(candidate,snapshot)
         let receipt=RuntimeMod.Conversion(converter:revision,profile:candidate.profile.id,sourceSHA256:candidate.sourceSHA256,base:snapshot.base,dlc:snapshot.dlc,dlcFolders:snapshot.folders)

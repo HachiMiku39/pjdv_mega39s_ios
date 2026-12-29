@@ -269,3 +269,49 @@ require(mixedArchive.first{$0.name=="opaque.bin"}!.data == Data([7,8]))
 let missingOriginal = try preparedSong([movieA])
 reject { _ = try ModComposition.prepare([missingOriginal,pb],catalog:catalog,base:base,dlc:dlc,root:cache) }
 print("PASS: prepared and converted song packs retain both playlists and reject removed native entries")
+
+// Two independently prepared packs both used the next slot. Their resources
+// must stay distinct and AET must reference the relocated set, even via DLC.
+do {
+    let aet="rom_switch/rom/2d/aet_db.bin",db="rom_switch/rom/pv_db.txt"
+    try put(thumbBase.appendingPathComponent(db),Data("pv_001.song_name=Stock\n".utf8))
+    try put(thumbBase.appendingPathComponent(aet),F.animationData([]))
+    func prepared(_ n:Int)throws->ModComposition.Pack {
+        var sheet=expandedRow, image=expandedThumb
+        sheet.members[3].name="SPR_SEL_PVTMB_\(n)"
+        image.names[1]=String(n)
+        let title=F.SpriteSet(id:100,name:"SPR_GAM_PV\(n)",file:"spr_gam_pv\(n).bin",
+            members:[.init(id:2002,name:"SPR_GAM_PV\(n)_TITLE",index:0,texture:false)])
+        let anim=F.Animation(id:n,name:"AET_GAM_PV\(n)",file:"aet_gam_pv\(n).bin",sprite:100,members:[])
+        let item=RuntimeMod(format:"pjdv-runtime-mod-v1",id:UUID(),name:"Test \(n)",notes:"",layers:["0"],baseChecks:[],files:[])
+        let source=thumbInput.appendingPathComponent(item.id.uuidString)
+        var files=[String:ModComposition.File]()
+        let bytes:[String:Data]=[spritePath:try F.spriteData([sheet,title]),dlcSprite:try F.spriteData([sheet,title]),
+            thumbArchive:try F.archiveData([.init(name:sheet.file,data:image.data())]),aet:try F.animationData([anim]),
+            db:Data("pv_001.song_name=Stock\npv_\(n).song_name=Extra\n".utf8)]
+        for (rel,data) in bytes {
+            let url=source.appendingPathComponent(rel);try put(url,data)
+            files[rel] = .init(url:url,check:.init(path:rel,bytes:UInt64(data.count),sha256:F.sha(data)))
+        }
+        return .init(item,files)
+    }
+    let x=try prepared(806),angel=try prepared(237)
+    let worker=try ModComposition.Worker(packs:[angel,x],base:thumbBase,dlc:thumbDLC,
+        output:root.appendingPathComponent("TwoSongOutput"),progress:Progress())
+    try fm.createDirectory(at:worker.output,withIntermediateDirectories:true)
+    try worker.build()
+    func data(_ rel:String)throws->Data {try F.read(worker.output.appendingPathComponent(rel))}
+    let dbRows=try F.sprites(data(spritePath))
+    require(try dbRows==F.sprites(data(dlcSprite)))
+    let atlas=try F.SpritePayload(F.archive(data(thumbArchive))[0].data)
+    for n in [237,806] {
+        let cover=dbRows[0].members.first{$0.name=="SPR_SEL_PVTMB_\(n)"}!
+        require(atlas.names[cover.index]==String(n))
+        let animation=try F.animations(data(aet)).first{$0.id==n}!
+        require(dbRows.first{$0.id==animation.sprite}?.name=="SPR_GAM_PV\(n)")
+    }
+    reject{_=try F.animations(Data(repeating:255,count:16))}
+    reject{_=try F.Motions(Data(repeating:255,count:24))}
+    reject{_=try F.StageTable(Data(repeating:255,count:24))}
+    print("PASS: independent prepared song atlas, DLC aliases and relocated AET references")
+}

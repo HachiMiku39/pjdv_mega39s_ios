@@ -468,3 +468,133 @@ enum ModFormats {
         header.append(Data(repeating:0,count:(hlen+15)/16*16-header.count));header.append(body);return header
     }
 }
+
+// Classic AET, motion and stage tables used by prepared song layers.
+extension ModFormats {
+    struct Animation:Equatable {
+        let id:Int,name:String,file:String
+        var sprite:Int,members:[Sprite]
+    }
+    static func animations(_ b:Data)throws->[Animation] {
+        let n=try u(b,0),so=try u(b,4),m=try u(b,8),mo=try u(b,12)
+        guard n<=65536,m<=1000000 else{throw ModLoadError.limit}
+        _=try span(b,so,20*n);_=try span(b,mo,12*m)
+        var rows=[Animation]()
+        for i in 0..<n {
+            let q=so+20*i
+            guard try u(b,q+12)==i else{throw ModLoadError.invalid}
+            rows.append(Animation(id:try u(b,q),name:try string(b,u(b,q+4)),file:try string(b,u(b,q+8)),sprite:try u(b,q+16),members:[]))
+        }
+        for i in 0..<m {
+            let q=mo+12*i,info=try u(b,q+8),index=info>>16
+            guard index<n else{throw ModLoadError.invalid}
+            rows[index].members.append(Sprite(id:try u(b,q),name:try string(b,u(b,q+4)),index:info&65535,texture:false))
+        }
+        return rows
+    }
+    static func animationData(_ rows:[Animation])throws->Data {
+        let m=rows.reduce(0){$0+$1.members.count},mo=16+20*rows.count
+        guard rows.count<=65536,m<=1000000 else{throw ModLoadError.limit}
+        let w=try Writer(mo+12*m)
+        try w.put(0,rows.count,16,m,mo)
+        var p=mo
+        for (i,row) in rows.enumerated() {
+            try w.put(16+20*i,row.id,w.text(row.name),w.text(row.file),i,row.sprite)
+            for v in row.members {
+                try w.put(p,v.id,w.text(v.name),(i<<16)|v.index);p+=12
+            }
+        }
+        return w.data
+    }
+    struct Motions {
+        struct Row:Equatable {let id:Int,name:String,entries:[Named]}
+        var rows=[Row](),bones=[String]()
+        init(_ b:Data)throws {
+            let so=try u(b,4),io=try u(b,8),n=try u(b,12),bo=try u(b,16),nb=try u(b,20)
+            guard try u(b,0)==1,n<=65536,nb<=65536 else{throw ModLoadError.unsupported}
+            _=try span(b,so,n*16);_=try span(b,io,n*4);_=try span(b,bo,nb*4)
+            var remaining=1000000
+            for i in 0..<n {
+                let p=so+i*16,names=try u(b,p+4),count=try u(b,p+8),ids=try u(b,p+12)
+                guard count<=remaining else{throw ModLoadError.limit};remaining-=count
+                _=try span(b,names,count*4);_=try span(b,ids,count*4)
+                let entries=try (0..<count).map{j in Named(id:try u(b,ids+4*j),name:try string(b,u(b,names+4*j)))}
+                rows.append(Row(id:try u(b,io+4*i),name:try string(b,u(b,p)),entries:entries))
+            }
+            bones=try (0..<nb).map{try string(b,u(b,bo+4*$0))}
+        }
+        func data()throws->Data {
+            let io=64+16*(rows.count+1),bo=(io+4*rows.count+15) & ~15
+            var p=(bo+4*bones.count+15) & ~15
+            let count=rows.reduce(0){$0+$1.entries.count}
+            guard rows.count<=65536,count<=1000000 else{throw ModLoadError.limit}
+            let w=try Writer(p+8*count)
+            try w.put(0,1,64,io,rows.count,bo,bones.count)
+            for (i,row) in rows.enumerated() {
+                let m=row.entries.count
+                try w.put(io+4*i,row.id);try w.put(64+16*i,w.text(row.name),p,m,p+m*4)
+                for (j,entry) in row.entries.enumerated(){
+                    try w.put(p+4*j,w.text(entry.name));try w.put(p+4*(m+j),entry.id)
+                }
+                p+=m*8
+            }
+            for (i,bone) in bones.enumerated(){try w.put(bo+i*4,w.text(bone))}
+            return w.data
+        }
+    }
+    struct StageTable {
+        let base:Data,stock:Int
+        private var payload:Data,arrays:[Data],ids:Set<Int>
+        private static let strides=[112,96,4,8]
+        private static func tables(_ b:Data)throws->[Data] {
+            let count=try u(b,0)
+            guard count<=65536 else{throw ModLoadError.limit}
+            return try strides.enumerated().map { i,size in
+                b.subdata(in:try span(b,u(b,4+i*4),count*size))
+            }
+        }
+        init(_ b:Data)throws {
+            base=b;payload=b;stock=try u(b,0);arrays=try Self.tables(b)
+            let pairs=arrays[3]
+            ids=Set(try (0..<stock).map{try u(pairs,8*$0)})
+            guard ids.count==stock,b.count>=22 else{throw ModLoadError.invalid}
+        }
+        mutating func append(_ b:Data,remapped:Data,conflict:ModLoadError)throws {
+            let n=try u(b,0),original=try Self.tables(b)
+            guard b.count==remapped.count,n>=stock,n<=65536-ids.count+stock,
+                  b.count>=base.count,b[22..<base.count]==base[22...],
+                  b[20]==1,b[21]==2 else{throw conflict}
+            let bias=(payload.count+15) & ~15
+            guard bias+b.count<=fileLimit else{throw ModLoadError.limit}
+            var rows=try Self.tables(remapped)
+            for i in Self.strides.indices {
+                let length=stock*Self.strides[i]
+                guard arrays[i].prefix(length)==original[i].prefix(length) else{throw conflict}
+            }
+            for i in stock..<n {
+                guard ids.insert(try u(rows[3],8*i)).inserted else{throw conflict}
+                // Only these fields contain absolute offsets. Embedded scalar
+                // IDs and Auth3D indices remain local to their own registries.
+                for offset in [0,4,64,76,80] {
+                    let q=i*112+offset,p=try u(rows[0],q)
+                    if p != 0 {_=try span(b,p,1);try put(&rows[0],q,p+bias)}
+                }
+                let q=8*i+4,p=try u(rows[3],q),count=try u(rows[2],4*i)
+                if p != 0 {_=try span(b,p,count*4);try put(&rows[3],q,p+bias)}
+                else if count != 0 {throw ModLoadError.invalid}
+            }
+            payload.append(Data(repeating:0,count:bias-payload.count));payload.append(b)
+            for i in rows.indices {arrays[i].append(rows[i].dropFirst(stock*Self.strides[i]))}
+        }
+        func data()throws->Data {
+            var b=payload
+            try put(&b,0,ids.count);b[20]=1;b[21]=2
+            for (i,part) in arrays.enumerated(){
+                let pad=(-b.count)&15
+                guard b.count+pad+part.count<=fileLimit else{throw ModLoadError.limit}
+                b.append(Data(repeating:0,count:pad));try put(&b,4+4*i,b.count);b.append(part)
+            }
+            return b
+        }
+    }
+}
